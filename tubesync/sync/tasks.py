@@ -26,7 +26,6 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django_huey import lock_task as huey_lock_task, task as huey_task
 from django_huey import db_periodic_task, db_task, signal as huey_signal
-from django_tasks_db.backend import TaskResult
 from huey import crontab as huey_crontab, signals as huey_signals
 from huey.contrib.djhuey import HUEY
 from huey.exceptions import CancelExecution, RetryTask, TaskLockedException
