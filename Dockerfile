@@ -774,6 +774,14 @@ RUN set -x && \
   # Create /dev/log, using an empty configuration file
   busybox syslogd -l 7 \
     -O - -f /etc/s6-overlay/s6-rc.d/busybox-syslogd/dependencies.d/base && \
+  # Discard outbound hat-syslog TCP & UDP packets on 127.0.0.1:6514
+  ( /usr/bin/python3 -B -c 'import socketserver, threading; \
+      threading.Thread(target=socketserver.ThreadingTCPServer(( \
+        "127.0.0.1", 6514), \
+	socketserver.BaseRequestHandler).serve_forever, daemon=True).start(); \
+      socketserver.ThreadingUDPServer(( \
+        "127.0.0.1", 6514), \
+	socketserver.BaseRequestHandler).serve_forever()' & ) && \
   # Run any required app commands
   /usr/bin/python3 -B /app/manage.py compilescss && \
   /usr/bin/python3 -B /app/manage.py collectstatic --no-input --link && \
