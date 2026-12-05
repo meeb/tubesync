@@ -289,7 +289,9 @@ ARG FFMPEG_URL="https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobu
 ARG DESTDIR="/downloaded"
 ARG TARGETARCH
 ADD "${FFMPEG_URL}/${FFMPEG_FILE_SUMS}" "${DESTDIR}/"
-RUN set -eu ; \
+RUN --mount=type=secret,id=github_token \
+    GITHUB_API_KEY="$(cat /run/secrets/github_token || :)" ; \
+    set -eu ; \
 \
     decide_arch() { \
         case "${TARGETARCH}" in \
@@ -301,6 +303,7 @@ RUN set -eu ; \
     FFMPEG_ARCH="$(decide_arch)" ; \
     FFMPEG_PREFIX_FILE="$( printf -- '%s' "${FFMPEG_PREFIX_FILE}" | cut -d '-' -f 1,2 )" ; \
     cd "${DESTDIR}" && \
+    { test -n "${GITHUB_API_KEY}" && export GITHUB_API_KEY || unset -v GITHUB_API_KEY ; } && \
     for url in $(awk ' \
       $2 ~ /^[*]?'"${FFMPEG_PREFIX_FILE}"'/ && /-'"${FFMPEG_ARCH}"'-/ { $1=""; print; } \
       ' "${DESTDIR}/${FFMPEG_FILE_SUMS}") ; \
@@ -308,7 +311,7 @@ RUN set -eu ; \
         url="${FFMPEG_URL}/${url# }" ; \
         TMPDIR="${DESTDIR}" asfald-latest -qv -- "${url}" ; \
     done ; \
-    unset -v url ; \
+    unset -v url GITHUB_API_KEY ; \
 \
     decide_expected() { \
         case "${TARGETARCH}" in \
@@ -336,14 +339,20 @@ COPY --from=ffmpeg-download /verified /verified
 ARG FFMPEG_PREFIX_FILE
 ARG FFMPEG_SUFFIX_FILE
 ARG TARGETARCH
-RUN set -eux ; \
+RUN --mount=type=cache,id=extracted-ffmpeg-tar-${TARGETARCH},sharing=private,target=/uncompressed \
+    set -eux ; \
+    apk --no-cache --no-progress add cmd:xz ; \
     mkdir -v /extracted ; \
     cd /extracted ; \
-    ln -s "/verified/${TARGETARCH}"/"${FFMPEG_PREFIX_FILE}"*"${FFMPEG_SUFFIX_FILE}" "/tmp/ffmpeg${FFMPEG_SUFFIX_FILE}" ; \
-    tar -tf "/tmp/ffmpeg${FFMPEG_SUFFIX_FILE}" | grep '/bin/\(ffmpeg\|ffprobe\)' > /tmp/files ; \
+    cp -v "/verified/${TARGETARCH}"/"${FFMPEG_PREFIX_FILE}"*"${FFMPEG_SUFFIX_FILE}" "/uncompressed/ffmpeg${FFMPEG_SUFFIX_FILE}" ; \
+    case "${FFMPEG_SUFFIX_FILE}" in \
+        (.tar.xz) \
+            xz -v -d "/uncompressed/ffmpeg${FFMPEG_SUFFIX_FILE}" ;; \
+    esac ; \
+    tar -tf /uncompressed/ffmpeg.tar | grep '/bin/\(ffmpeg\|ffprobe\)' > /tmp/files ; \
     tar -xop \
       --strip-components=2 \
-      -f "/tmp/ffmpeg${FFMPEG_SUFFIX_FILE}" \
+      -f /uncompressed/ffmpeg.tar \
       -T /tmp/files ; \
 \
     ls -AlR /extracted ;
@@ -718,7 +727,11 @@ RUN --mount=type=tmpfs,target=/cache \
 # Copy root
 COPY config/root /
 
-# patch hat-syslog
+# patch django_tasks_db
+COPY patches/django_tasks_db/ \
+    /usr/local/lib/python3/dist-packages/django_tasks_db/
+
+# patch hat_syslog
 COPY patches/hat/ \
     /usr/local/lib/python3/dist-packages/hat/
 
@@ -760,6 +773,14 @@ RUN set -x && \
   # Create /dev/log, using an empty configuration file
   busybox syslogd -l 7 \
     -O - -f /etc/s6-overlay/s6-rc.d/busybox-syslogd/dependencies.d/base && \
+  # Discard outbound hat-syslog TCP & UDP packets on 127.0.0.1:6514
+  ( /usr/bin/python3 -B -c 'import socketserver, threading; \
+      threading.Thread(target=socketserver.ThreadingTCPServer(( \
+        "127.0.0.1", 6514), \
+	socketserver.BaseRequestHandler).serve_forever, daemon=True).start(); \
+      socketserver.ThreadingUDPServer(( \
+        "127.0.0.1", 6514), \
+	socketserver.BaseRequestHandler).serve_forever()' & ) && \
   # Run any required app commands
   /usr/bin/python3 -B /app/manage.py collectstatic --no-input --link && \
   # Check gunicorn configuration copied from tubesync/tubesync/gunicorn.py

@@ -19,7 +19,7 @@ from shutil import rmtree
 from django import db
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.tasks import task as django_task
+from django.tasks import TaskResultStatus, task as django_task
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django_huey import lock_task as huey_lock_task, task as huey_task
@@ -223,6 +223,20 @@ def update_model(instance, **kwargs):
 
 
 @db_periodic_task(
+    huey_crontab(minute=11, strict=True,),
+    priority=0,
+    expires=5*60,
+    queue=Val(TaskQueue.NET),
+)
+def retry_long_running_tasks():
+    max_run_time = getattr(settings, 'MAX_RUN_TIME', 3600)
+    snapshot_running_task_ids.enqueue(
+        timedelta(seconds=600 + max_run_time).total_seconds(),
+        TaskResultStatus.READY,
+    )
+
+
+@db_periodic_task(
     huey_crontab(minute=29, strict=True,),
     priority=10,
     expires=10*60,
@@ -414,6 +428,59 @@ def cleanup_huey_storage(context):
         worker.join()
 
 
+@django_task()
+def transition_still_running_tasks(
+    task_ids: list[str],
+    snapshot_at_iso: str,
+    policy_seconds: float,
+    destination_status: str,
+) -> int:
+    from django_tasks_db.models import DBTaskResult
+
+    snapshot_at = datetime.fromisoformat(snapshot_at_iso)
+
+    if timezone.is_naive(snapshot_at):
+        raise ValueError('snapshot_at_iso must include a timezone')
+    if policy_seconds <= 0:
+        raise ValueError('policy_seconds must be positive')
+    if timezone.now() < snapshot_at + timedelta(seconds=policy_seconds):
+        raise ValueError('Policy interval has not elapsed')
+
+    status_field = DBTaskResult._meta.get_field('status')
+    valid_statuses = {str(value) for value, _label in status_field.flatchoices}
+    if destination_status not in valid_statuses:
+        raise ValueError(f'Invalid task status: {destination_status!r}')
+
+    return DBTaskResult.objects.running().filter(
+        pk__in=task_ids
+    ).update(status=destination_status)
+
+
+@django_task(queue_name=Val(TaskQueue.LIMIT))
+def snapshot_running_task_ids(
+    policy_seconds: float,
+    destination_status: TaskResultStatus,
+) -> str | None:
+    from django_tasks_db.models import DBTaskResult
+
+    if policy_seconds <= 0:
+        raise ValueError('policy_seconds must be positive')
+
+    policy_delta = timedelta(seconds=policy_seconds)
+    snapshot_at = timezone.now()
+    task_ids = DBTaskResult.objects.running().values_list('pk', flat=True)
+
+    if task_ids:
+        return transition_still_running_tasks.using(
+            run_after=snapshot_at + policy_delta
+        ).enqueue(
+            [str(id) for id in task_ids],
+            snapshot_at.isoformat(),
+            policy_delta.total_seconds(),
+            str(Val(destination_status)),
+        ).id
+
+
 @db_task(priority=90, retries=2, retry_delay=150, queue=Val(TaskQueue.FS))
 @huey_lock_task('sync.tasks.cleanup_old_media', queue=Val(TaskQueue.FS))
 def cleanup_old_media(durable=True):
@@ -501,11 +568,39 @@ def save_db_batch(qs, objs, fields, /):
 
     num_updated = 0
     num_objs = len(objs)
-    with atomic(durable=False):
+    with contextlib.suppress(db.DatabaseError), atomic(durable=False):
         num_updated = qs.bulk_update(objs=objs, fields=fields)
-    if num_objs == num_updated and callable(func := getattr(objs, 'clear', False)):
+    if (num_updated == num_objs) and callable(func := getattr(objs, 'clear', False)):
         # this covers at least: list, set, deque
         func()
+    elif (num_updated < num_objs) and callable(func := getattr(objs, 'pop', False)):
+        # Fallback to saving each object one at a time.
+        failure_budget = initial_budget = max(2, (num_objs * 8) // 100)
+        num_saved = 0
+        while objs:
+            obj = func()
+            try:
+                with atomic(durable=False):
+                    obj.save(update_fields=fields)
+            except getattr(obj, 'NotUpdated', tuple()):
+                continue
+            except db.DatabaseError as e:
+                if 0 >= failure_budget:
+                    log.exception(
+                        'Batch failure budget exceeded; initial_budget: %d',
+                        initial_budget,
+                    )
+                    raise db.Error('failure budget exhausted') from e
+
+                failure_budget -= 1
+                log.exception(
+                    'Save failed; remaining failure budget=%d: %r',
+                    failure_budget,
+                    getattr(obj, 'pk', None),
+                )
+            else:
+                num_saved += 1
+        return num_saved
     return num_updated
 
 
@@ -607,13 +702,13 @@ def index_source(source_id):
     num_videos = len(videos)
     log.info(f'Found {num_videos} media items for source: {source}')
     tvn_format = '{:,}' + f'/{num_videos:,}'
-    db_batch_data = queue(list(), maxlen=50)
+    db_batch_data = queue(list(), maxlen=150)
     db_fields_data = frozenset((
         'retrieved',
         'site',
         'value',
     ))
-    db_batch_media = queue(list(), maxlen=10)
+    db_batch_media = queue(list(), maxlen=30)
     db_fields_media = frozenset((
         'duration',
         'published',
@@ -630,19 +725,29 @@ def index_source(source_id):
     vn = 0
     processed_keys = set()
     while len(videos) > 0:
+        while len(db_batch_data) == db_batch_data.maxlen:
+            for obj in db_batch_data:
+                media_uuid = obj.value.pop('_media_uuid', None) if isinstance(obj.value, dict) else None
+                if not media_uuid:
+                    continue
+                migrate_to_metadata(
+                    media_uuid,
+                    delay=obj.value.pop('_delay', None) if isinstance(obj.value, dict) else None,
+                )
+            save_db_batch(Metadata.objects, db_batch_data, db_fields_data)
+        while len(db_batch_media) == db_batch_media.maxlen:
+            save_db_batch(Media.objects, db_batch_media, db_fields_media)
         vn += 1
         video = videos.popleft()
         # Create or update each video as a Media object
         key = video.get(source.key_field, None)
-        if not key:
-            # Video has no unique key (ID), it can't be indexed
+        if not key or key in processed_keys:
+            # Video has no unique key (ID), it can't be indexed.
+            # Or the same key has already been processed.
             continue
         processed_keys.add(key)
-        if len(db_batch_data) == db_batch_data.maxlen:
-            save_db_batch(Metadata.objects, db_batch_data, db_fields_data)
-        if len(db_batch_media) == db_batch_media.maxlen:
-            save_db_batch(Media.objects, db_batch_media, db_fields_media)
-        update_task_status(task, tvn_format.format(vn))
+        if 0 == (vn % 10):
+            update_task_status(task, tvn_format.format(vn))
         media_defaults = dict()
         # create a dummy instance to use its functions
         media = Media(source=source, key=key)
@@ -674,6 +779,8 @@ def index_source(source_id):
             data.site = site
         data.retrieved = source.last_crawl
         data.value = { k: v for k,v in video.items() if v is not None }
+        data.value['_media_uuid'] = str(media.uuid)
+        data.value['_delay'] = migrate_to_metadata.settings.get('delay')
         db_batch_data.append(data)
         migrating_lock = huey_lock_task(
             f'index_media:{media.uuid}',
@@ -681,10 +788,6 @@ def index_source(source_id):
         )
         if not migrating_lock.acquired:
             migrating_lock.acquired = True
-        migrate_to_metadata(
-            str(media.pk),
-            delay=migrate_to_metadata.settings.get('delay'),
-        )
         if not new_media:
             # update the existing media
             for key, value in media_defaults.items():
@@ -717,8 +820,18 @@ def index_source(source_id):
     # Reset task.verbose_name to the saved value
     update_task_status(task, None)
     # Update any remaining items in the batches
-    save_db_batch(Metadata.objects, db_batch_data, db_fields_data)
-    save_db_batch(Media.objects, db_batch_media, db_fields_media)
+    while 0 < len(db_batch_data):
+        for obj in db_batch_data:
+            media_uuid = obj.value.pop('_media_uuid', None) if isinstance(obj.value, dict) else None
+            if not media_uuid:
+                continue
+            migrate_to_metadata(
+                media_uuid,
+                delay=obj.value.pop('_delay', None) if isinstance(obj.value, dict) else None,
+            )
+        save_db_batch(Metadata.objects, db_batch_data, db_fields_data)
+    while 0 < len(db_batch_media):
+        save_db_batch(Media.objects, db_batch_media, db_fields_media)
     # Cleanup of media no longer available from the source
     use_published = 'published' == str(
         getattr(settings, 'INDEXING_CLEANUP_UNAVAILABLE_POLICY', 'processed')
