@@ -656,6 +656,14 @@ def index_source(source_id):
     processed_keys = set()
     while len(videos) > 0:
         while len(db_batch_data) == db_batch_data.maxlen:
+            for obj in db_batch_data:
+                media_uuid = obj.value.pop('_media_uuid', None) if isinstance(obj.value, dict) else None
+                if not media_uuid:
+                    continue
+                migrate_to_metadata(
+                    media_uuid,
+                    delay=obj.value.pop('_delay', None) if isinstance(obj.value, dict) else None,
+                )
             save_db_batch(Metadata.objects, db_batch_data, db_fields_data)
         while len(db_batch_media) == db_batch_media.maxlen:
             save_db_batch(Media.objects, db_batch_media, db_fields_media)
@@ -701,6 +709,8 @@ def index_source(source_id):
             data.site = site
         data.retrieved = source.last_crawl
         data.value = { k: v for k,v in video.items() if v is not None }
+        data.value['_media_uuid'] = str(media.uuid)
+        data.value['_delay'] = migrate_to_metadata.settings.get('delay')
         db_batch_data.append(data)
         migrating_lock = huey_lock_task(
             f'index_media:{media.uuid}',
@@ -708,10 +718,6 @@ def index_source(source_id):
         )
         if not migrating_lock.acquired:
             migrating_lock.acquired = True
-        migrate_to_metadata(
-            str(media.pk),
-            delay=migrate_to_metadata.settings.get('delay'),
-        )
         if not new_media:
             # update the existing media
             for key, value in media_defaults.items():
@@ -745,6 +751,14 @@ def index_source(source_id):
     update_task_status(task, None)
     # Update any remaining items in the batches
     while 0 < len(db_batch_data):
+        for obj in db_batch_data:
+            media_uuid = obj.value.pop('_media_uuid', None) if isinstance(obj.value, dict) else None
+            if not media_uuid:
+                continue
+            migrate_to_metadata(
+                media_uuid,
+                delay=obj.value.pop('_delay', None) if isinstance(obj.value, dict) else None,
+            )
         save_db_batch(Metadata.objects, db_batch_data, db_fields_data)
     while 0 < len(db_batch_media):
         save_db_batch(Media.objects, db_batch_media, db_fields_media)
