@@ -201,6 +201,39 @@ def get_media_metadata_task(media_id):
     return get_first_task('sync.tasks.download_media_metadata', media_id)
 
 
+class DelayedDjangoTask:
+    def __init__(self, wrapped_task, delay):
+        self._wrapped_task = wrapped_task
+        self._delay = delay
+
+    def enqueue(self, *args, **kwargs):
+        scheduled_for = timezone.now() + self._delay
+        return (
+            self._wrapped_task
+            .using(run_after=scheduled_for)
+            .enqueue(*args, **kwargs)
+        )
+
+    def using(self, **kwargs):
+        if "run_after" in kwargs:
+            raise TypeError('Set run_after on @delayed_django_task as a timedelta.')
+        return DelayedDjangoTask(self._wrapped_task.using(**kwargs), self._delay)
+
+    def __getattr__(self, name):
+        return getattr(self._wrapped_task, name)
+
+
+def delayed_django_task(*, run_after: timedelta, **task_options):
+    if not isinstance(run_after, timedelta):
+        raise TypeError('run_after must be a datetime.timedelta')
+
+    def decorate(func):
+        wrapped_task = django_task(**task_options)(func)
+        return DelayedDjangoTask(wrapped_task, run_after)
+
+    return decorate
+
+
 @retry_django_db(3)
 def save_model(instance):
     with atomic(durable=False):
