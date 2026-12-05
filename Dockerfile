@@ -23,7 +23,7 @@ ARG SHA256_QJS="fed9715220d616d1a178e1c2e6bd62e8e850626b4fe337cf417940fd32b35802
 ARG ALPINE_VERSION="latest"
 ARG DEBIAN_VERSION="13-slim"
 ARG BASE_DEBIAN_SNAPSHOT_URI=""
-ARG BASE_DEBIAN_UNHOLD_PKGS=""
+ARG BASE_DEBIAN_UNHOLD_PKGS="libssl3t64"
 
 ARG FFMPEG_PREFIX_FILE="ffmpeg-${FFMPEG_VERSION}"
 ARG FFMPEG_SUFFIX_FILE=".tar.xz"
@@ -571,7 +571,6 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
   libonig5 \
   pkgconf \
   python3 \
-  python3-libsass \
   python3-pip-whl \
   python3-socks \
   busybox-syslogd \
@@ -783,7 +782,6 @@ RUN set -x && \
         "127.0.0.1", 6514), \
 	socketserver.BaseRequestHandler).serve_forever()' & ) && \
   # Run any required app commands
-  /usr/bin/python3 -B /app/manage.py compilescss && \
   /usr/bin/python3 -B /app/manage.py collectstatic --no-input --link && \
   # Check gunicorn configuration copied from tubesync/tubesync/gunicorn.py
   gunicorn --config /app/tubesync/gunicorn.py --check-config && \
