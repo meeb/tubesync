@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import subprocess
 import threading
 import time
@@ -71,7 +72,7 @@ class SqliteStorage(huey_SqliteStorage):
         return curs.fetchone() is not None
 
     def initialize_schema(self):
-        table_kv = '''
+        table_kv = """
             CREATE TABLE IF NOT EXISTS kv (
                 queue TEXT NOT NULL,
                 key TEXT NOT NULL,
@@ -82,9 +83,9 @@ class SqliteStorage(huey_SqliteStorage):
                 PRIMARY KEY (queue, key),
                 CHECK (updated_at >= created_at)
             )
-        '''
+        """
 
-        trigger_kv_updated_at = '''
+        trigger_kv_updated_at = """
             CREATE TRIGGER IF NOT EXISTS trg_kv_updated_at
             AFTER UPDATE OF value ON kv
             FOR EACH ROW
@@ -93,7 +94,7 @@ class SqliteStorage(huey_SqliteStorage):
                 SET updated_at = MAX(CURRENT_TIMESTAMP, NEW.created_at)
                 WHERE queue = OLD.queue AND key = OLD.key;
             END
-        '''
+        """
 
         with self.db(commit=True, close=True) as curs:
             version = curs.execute('PRAGMA user_version').fetchone()[0]
@@ -172,26 +173,30 @@ class SqliteStorage(huey_SqliteStorage):
 
         utc_dt = dt.astimezone(datetime.timezone.utc)
         sqlite_ts_str = utc_dt.strftime('%Y-%m-%d %H:%M:%S')
-        select_all_q_str = (
-            'SELECT queue, key FROM kv '
+        select_rows_q_str = (
+            'SELECT key FROM kv '
             'WHERE result_bool = 1 AND queue = ? '
             'AND updated_at < datetime(?)'
         )
-        delete_row_q_str = (
-            'DELETE FROM kv '
-            'WHERE queue = ? AND key = ?'
-        )
+        delete_rows_q_fmt = 'DELETE FROM kv WHERE queue = ? AND key IN ({})'
         if not callable(batched):
             return
         batches = batched(
-            self.sql(query=select_all_q_str, params=(self.name, sqlite_ts_str), results=True),
-            max(1, chunk_size),
+            self.sql(
+                query=select_rows_q_str,
+                params=(self.name, sqlite_ts_str),
+                results=True,
+            ),
+            min(800, max(1, chunk_size)),
         )
         for batch in batches:
             time.sleep(0.1)
             with self.db(commit=True) as curs:
-                for queue, key in batch:
-                    curs.execute(delete_row_q_str, (queue, key))
+                keys = {row[0] for row in batch}
+                curs.execute(
+                    delete_rows_q_fmt.format(', '.join('?' * len(keys))),
+                    (self.name, *keys),
+                )
 
 
 class Huey(huey_Huey):
@@ -212,25 +217,22 @@ class Huey(huey_Huey):
         if callable(expire_func):
             expire_func(older_than_dt)
 
+    @staticmethod
+    def _find(needle, haystack):
+        haystack = tuple(haystack)
+        found = [t for t in haystack if needle == t.id]
+        if found:
+            return found
+        return False
+
     def reschedule(self, /, task_id, eta):
         pc = self.pending_count()
-        found = [
-            t
-            for t in self.pending(100)
-            if t.id == task_id
-        ]
+
+        found = self._find(task_id, self.pending(100))
         if not found and pc > 100:
-            found = [
-                t
-                for t in self.pending()
-                if t.id == task_id
-            ]
+            found = self._find(task_id, self.pending())
         if not found:
-            found = [
-                t
-                for t in self.scheduled()
-                if t.id == task_id
-            ]
+            found = self._find(task_id, self.scheduled())
         if not found:
             return False
         for t in found:
@@ -308,15 +310,15 @@ def start_consumer(queue_name):
             svc_dir.is_dir(),
             (svc_dir / 'supervise').is_dir(),
             (svc_dir / 'supervise' / 'control').is_fifo(),
-        )):
+        )):  # fmt: skip
             return
     except PermissionError:
         pass
     else:
         subprocess.Popen(
             ['/command/s6-svc', '-U', str(svc_dir)],
-            stdout=-1, stderr=-1, start_new_session=True
-        )
+            stdout=-1, stderr=-1, start_new_session=True,
+        )  # fmt: skip
 
 
 def requeue_ready_tasks() -> set[str]:
@@ -327,9 +329,7 @@ def requeue_ready_tasks() -> set[str]:
     HUEY = tasks_backend.HUEY
     prefix = tasks_backend.KEY % ''
     shim = tasks_backend._shim
-    in_flight_ids = {t.id for t in HUEY.pending()} | {
-        t.id for t in HUEY.scheduled()
-    }
+    in_flight_ids = {t.id for t in itertools.chain(HUEY.pending(), HUEY.scheduled())}
     candidate_keys = {
         key
         for key in HUEY.all_results()
