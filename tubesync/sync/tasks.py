@@ -513,7 +513,10 @@ def save_db_batch(qs, objs, fields, /):
         while objs:
             obj = func()
             try:
-                obj.save(update_fields=fields)
+                with atomic(durable=False):
+                    obj.save(update_fields=fields)
+            except getattr(obj, 'NotUpdated', tuple()):
+                continue
             except db.DatabaseError as e:
                 if 0 >= failure_budget:
                     log.exception(
