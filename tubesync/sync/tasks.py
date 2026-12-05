@@ -224,14 +224,15 @@ def update_model(instance, **kwargs):
 
 @db_periodic_task(
     huey_crontab(minute=11, strict=True,),
+    priority=0,
     expires=5*60,
     queue=Val(TaskQueue.NET),
 )
 def retry_long_running_tasks():
     max_run_time = getattr(settings, 'MAX_RUN_TIME', 3600)
     snapshot_running_task_ids.enqueue(
-        timedelta(seconds=600 + max_run_time),
-        Val(TaskResultStatus.READY),
+        timedelta(seconds=600 + max_run_time).total_seconds(),
+        TaskResultStatus.READY,
     )
 
 
@@ -457,28 +458,27 @@ def transition_still_running_tasks(
 
 @django_task(queue_name=Val(TaskQueue.LIMIT))
 def snapshot_running_task_ids(
-    policy_delta: timedelta,
+    policy_seconds: float,
     destination_status: TaskResultStatus,
-) -> None:
+) -> str | None:
     from django_tasks_db.models import DBTaskResult
 
-    if policy_delta.total_seconds() <= 0:
-        raise ValueError('policy_delta must be positive')
+    if policy_seconds <= 0:
+        raise ValueError('policy_seconds must be positive')
 
+    policy_delta = timedelta(seconds=policy_seconds)
     snapshot_at = timezone.now()
-    task_ids = list(
-        DBTaskResult.objects.running().values_list('pk', flat=True)
-    )
+    task_ids = DBTaskResult.objects.running().values_list('pk', flat=True)
 
     if task_ids:
-        transition_still_running_tasks.using(
+        return transition_still_running_tasks.using(
             run_after=snapshot_at + policy_delta
         ).enqueue(
-            task_ids,
+            [str(id) for id in task_ids],
             snapshot_at.isoformat(),
             policy_delta.total_seconds(),
-            str(destination_status.value),
-        )
+            str(Val(destination_status)),
+        ).id
 
 
 @db_task(priority=90, retries=2, retry_delay=150, queue=Val(TaskQueue.FS))
