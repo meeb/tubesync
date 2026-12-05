@@ -19,7 +19,7 @@ from shutil import rmtree
 from django import db
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.tasks import task as django_task
+from django.tasks import TaskResultStatus, task as django_task
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django_huey import lock_task as huey_lock_task, task as huey_task
@@ -223,6 +223,19 @@ def update_model(instance, **kwargs):
 
 
 @db_periodic_task(
+    huey_crontab(minute=11, strict=True,),
+    expires=5*60,
+    queue=Val(TaskQueue.NET),
+)
+def retry_long_running_tasks():
+    max_run_time = getattr(settings, 'MAX_RUN_TIME', 3600)
+    snapshot_running_task_ids.enqueue(
+        timedelta(seconds=600 + max_run_time),
+        Val(TaskResultStatus.READY),
+    )
+
+
+@db_periodic_task(
     huey_crontab(minute=29, strict=True,),
     priority=10,
     expires=10*60,
@@ -412,6 +425,60 @@ def cleanup_huey_storage(context):
     while workers:
         worker = workers.pop()
         worker.join()
+
+
+@django_task()
+def transition_still_running_tasks(
+    task_ids: list[str],
+    snapshot_at_iso: str,
+    policy_seconds: float,
+    destination_status: str,
+) -> int:
+    from django_tasks_db.models import DBTaskResult
+
+    snapshot_at = datetime.fromisoformat(snapshot_at_iso)
+
+    if timezone.is_naive(snapshot_at):
+        raise ValueError('snapshot_at_iso must include a timezone')
+    if policy_seconds <= 0:
+        raise ValueError('policy_seconds must be positive')
+    if timezone.now() < snapshot_at + timedelta(seconds=policy_seconds):
+        raise ValueError('Policy interval has not elapsed')
+
+    status_field = DBTaskResult._meta.get_field('status')
+    valid_statuses = {str(value) for value, _label in status_field.flatchoices}
+    if destination_status not in valid_statuses:
+        raise ValueError(f'Invalid task status: {destination_status!r}')
+
+    return DBTaskResult.objects.running().filter(
+        pk__in=task_ids
+    ).update(status=destination_status)
+
+
+@django_task(queue_name=Val(TaskQueue.LIMIT))
+def snapshot_running_task_ids(
+    policy_delta: timedelta,
+    destination_status: TaskResultStatus,
+) -> None:
+    from django_tasks_db.models import DBTaskResult
+
+    if policy_delta.total_seconds() <= 0:
+        raise ValueError('policy_delta must be positive')
+
+    snapshot_at = timezone.now()
+    task_ids = list(
+        DBTaskResult.objects.running().values_list('pk', flat=True)
+    )
+
+    if task_ids:
+        transition_still_running_tasks.using(
+            run_after=snapshot_at + policy_delta
+        ).enqueue(
+            task_ids,
+            snapshot_at.isoformat(),
+            policy_delta.total_seconds(),
+            str(destination_status.value),
+        )
 
 
 @db_task(priority=90, retries=2, retry_delay=150, queue=Val(TaskQueue.FS))
