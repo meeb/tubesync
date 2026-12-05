@@ -486,7 +486,7 @@ def transition_still_running_tasks(
 def snapshot_running_task_ids(
     policy_seconds: float,
     destination_status: TaskResultStatus,
-) -> TaskResult | None:
+) -> str | None:
     from django_tasks_db.models import DBTaskResult
 
     if policy_seconds <= 0:
@@ -504,7 +504,7 @@ def snapshot_running_task_ids(
             snapshot_at.isoformat(),
             policy_delta.total_seconds(),
             str(Val(destination_status)),
-        )
+        ).id
 
 
 @db_task(priority=90, retries=2, retry_delay=150, queue=Val(TaskQueue.FS))
