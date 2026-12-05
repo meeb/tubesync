@@ -571,7 +571,6 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
   libonig5 \
   pkgconf \
   python3 \
-  python3-libsass \
   python3-pip-whl \
   python3-socks \
   busybox-syslogd \
@@ -783,7 +782,6 @@ RUN set -x && \
         "127.0.0.1", 6514), \
 	socketserver.BaseRequestHandler).serve_forever()' & ) && \
   # Run any required app commands
-  /usr/bin/python3 -B /app/manage.py compilescss && \
   /usr/bin/python3 -B /app/manage.py collectstatic --no-input --link && \
   # Check gunicorn configuration copied from tubesync/tubesync/gunicorn.py
   gunicorn --config /app/tubesync/gunicorn.py --check-config && \
