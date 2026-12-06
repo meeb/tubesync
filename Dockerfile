@@ -3,7 +3,7 @@
 
 ARG BGUTIL_YTDLP_POT_PROVIDER_VERSION="2.0.2"
 ARG FFMPEG_VERSION="N"
-ARG YTDLP_EJS_VERSION="0.8.0"
+ARG YTDLP_EJS_VERSION="0.9.0"
 
 ARG ASFALD_VERSION="0.6.0"
 
@@ -511,13 +511,13 @@ ADD --checksum=26475e9d3665b972c4aeb83b4dbaafcf64b88438 "https://github.com/Brai
 RUN ls -alR /app/bgutil-ytdlp-pot-provider
 
 ARG YTDLP_EJS_VERSION
-ADD "https://github.com/yt-dlp/ejs/archive/refs/tags/${YTDLP_EJS_VERSION}.tar.gz" /tmp/ejs.tar.gz
+ADD "https://github.com/yt-dlp/ejs/releases/download/${YTDLP_EJS_VERSION}/yt_dlp_ejs-${YTDLP_EJS_VERSION}.tar.gz" /tmp/ejs.tar.gz
 ADD 'https://github.com/kikkia/yt-cipher/archive/refs/heads/master.tar.gz' /tmp/yt-cipher-master.tar.gz
 RUN mkdir -v /tmp/extracted && \
     tar -C /tmp/extracted/ -xvvpf '/tmp/yt-cipher-master.tar.gz' && \
     tar -C /tmp/extracted/ -xvvpf '/tmp/ejs.tar.gz' && \
     mkdir -v -p /app/yt-cipher/ejs && \
-    ( cd /tmp/extracted/ejs-*/ && mv -v * /app/yt-cipher/ejs/ ; ) && \
+    ( cd /tmp/extracted/yt_dlp_ejs-*/ && mv -v * /app/yt-cipher/ejs/ ; ) && \
     ( cd /tmp/extracted/yt-cipher-*/ && : >> deno.jsonc && mv -v src deno.* *.ts /app/yt-cipher/ ; ) && \
     ( test -s /app/yt-cipher/deno.jsonc || rm -f /app/yt-cipher/deno.jsonc ; ) && \
     ls -alR /app/yt-cipher && \
