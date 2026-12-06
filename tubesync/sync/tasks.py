@@ -5,6 +5,7 @@
 
 
 import contextlib
+import functools
 import os
 import random
 import requests
@@ -199,6 +200,55 @@ def get_first_task(task_name, id=None, /, *, instance=None):
 
 def get_media_metadata_task(media_id):
     return get_first_task('sync.tasks.download_media_metadata', media_id)
+
+
+class DelayedDjangoTask:
+    def __init__(self, wrapped_task, delay: timedelta | datetime):
+        self._wrapped_task = wrapped_task
+        self._delay = delay
+        functools.update_wrapper(self, wrapped_task)
+
+    def _apply_delay(self):
+        if isinstance(self._delay, timedelta):
+            run_after = timezone.now() + self._delay
+        else:
+            run_after = self._delay
+        return self._wrapped_task.using(run_after=run_after)
+
+    def enqueue(self, *args, **kwargs):
+        return self._apply_delay().enqueue(*args, **kwargs)
+
+    async def aenqueue(self, *args, **kwargs):
+        return await self._apply_delay().aenqueue(*args, **kwargs)
+
+    def using(self, **kwargs):
+        if 'run_after' not in kwargs:
+            return self.__class__(self._wrapped_task.using(**kwargs), self._delay)
+
+        run_after = kwargs.pop('run_after', None)
+
+        if run_after is None:
+            return self._wrapped_task.using(**kwargs)
+
+        if isinstance(run_after, (timedelta, datetime)):
+            return DelayedDjangoTask(self._wrapped_task.using(**kwargs), run_after)
+
+        raise TypeError('run_after must be a timedelta, datetime, or None.')
+
+
+    def __getattr__(self, name):
+        return getattr(self._wrapped_task, name)
+
+
+def delayed_django_task(*, run_after: timedelta, **task_kwargs):
+    if not isinstance(run_after, timedelta):
+        raise TypeError('run_after must be a datetime.timedelta instance.')
+
+    def decorator(func):
+        wrapped = django_task(**task_kwargs)(func)
+        return DelayedDjangoTask(wrapped, run_after)
+
+    return decorator
 
 
 @retry_django_db(3)
