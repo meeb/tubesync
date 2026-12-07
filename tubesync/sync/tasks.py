@@ -26,7 +26,9 @@ from django.utils.translation import gettext_lazy as _
 from django_huey import lock_task as huey_lock_task, task as huey_task
 from django_huey import db_periodic_task, db_task, signal as huey_signal
 from huey import crontab as huey_crontab, signals as huey_signals
-from huey.exceptions import CancelExecution, TaskLockedException
+from huey.exceptions import (
+    CancelExecution, RateLimitExceeded, TaskLockedException
+)
 from common.batched import batched
 from common.huey import (
     AttemptsTask, BackoffAlgorithm, DjangoBackgroundTasksBackoff,
@@ -1110,25 +1112,50 @@ def rename_media(media_id):
             media.rename_files()
 
 
-@db_task(delay=60, priority=80, retries=5, retry_delay=60, queue=Val(TaskQueue.FS))
+@django_task(takes_context=True, priority=80, queue_name=Val(TaskQueue.FS))
 @atomic(durable=True)
-def save_media(media_id):
+def save_media(context, media_id):
+    def schedule(context, media_id, next_try, msg):
+        next_task = context.task_result.task
+        result = next_task.using(run_after=next_try).enqueue(media_id)
+        log.warning(f'{msg}: retrying (with task_id: %s): %s', result.id, media_id)
+        return result
+
     try:
         media = Media.objects.get(pk=media_id)
-    except Media.DoesNotExist as e:
-        raise CancelExecution(_('no such media'), retry=False) from e
+    except Media.DoesNotExist:
+        msg = _('no such media')
+        log.exception(f'{msg}: %s', media_id)
+        return
     else:
         migrating_lock = huey_lock_task(
             f'index_media:{media.uuid}',
             queue=Val(TaskQueue.FS),
         )
-        if migrating_lock.acquired:
-            raise CancelExecution(_('media indexing in progress'), retry=True)
-        with huey_lock_task(
-            f'media:{media.uuid}',
-            queue=Val(TaskQueue.DB),
-        ):
-            save_model(media)
+        next_try = timezone.now() + timedelta(
+            seconds=random.triangular(low=60*1, high=60*6, mode=60*4),
+        )
+
+        if migrating_lock.is_locked():
+            msg = _('media indexing in progress')
+            return schedule(context, media_id, next_try, msg).id
+
+        from huey.contrib.djhuey import HUEY
+
+        try:
+            with (
+                HUEY.rate_limit('sync.tasks.save_media', limit=12, per=30),
+                huey_lock_task(f'media:{media.uuid}', queue=Val(TaskQueue.DB)),
+            ):
+                media.save()
+        except RateLimitExceeded as rle:
+            rle.delay = random.triangular(low=rle.delay, high=60*30, mode=60*10)
+            msg = _('rate limit exceeded')
+            next_try = timezone.now() + timedelta(seconds=rle.delay)
+            return schedule(context, media_id, next_try, msg).id
+        except TaskLockedException:
+            msg = _('another media operation task is in progress')
+            return schedule(context, media_id, next_try, msg).id
 
 
 @db_task(delay=60, priority=50, retries=6, retry_delay=3600, queue=Val(TaskQueue.LIMIT))
@@ -1676,8 +1703,10 @@ def save_all_media_for_source(source_id):
     }
     # Schedule these tasks in the future, so that the consumer enqueues them itself.
     for batch in batched(saved_now, 17):
+        now = timezone.now()
         for n, media_id in enumerate(batch, start=1):
-            save_media.schedule(args=(media_id,), delay=17 * n)
+            when = now + timedelta(seconds=17 * n)
+            save_media.using(run_after=when).enqueue(media_id)
         time.sleep(0.1)
 
     TaskHistory.schedule(
