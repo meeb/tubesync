@@ -27,6 +27,7 @@ from django_huey import lock_task as huey_lock_task, task as huey_task
 from django_huey import db_periodic_task, db_task, signal as huey_signal
 from huey import crontab as huey_crontab, signals as huey_signals
 from huey.exceptions import CancelExecution, TaskLockedException
+from common.batched import batched
 from common.huey import (
     AttemptsTask, BackoffAlgorithm, DjangoBackgroundTasksBackoff,
     register_huey_signals,
@@ -1673,8 +1674,11 @@ def save_all_media_for_source(source_id):
         for media in qs_gen(save_qs)
         if str(media.pk) not in saved_later
     }
-    # no delay for these tasks
-    save_media.map(saved_now)
+    # Schedule these tasks in the future, so that the consumer enqueues them itself.
+    for batch in batched(saved_now, 17):
+        for n, media_id in enumerate(batch, start=1):
+            save_media.schedule(args=(media_id,), delay=17 * n)
+        time.sleep(0.1)
 
     TaskHistory.schedule(
         rename_all_media_for_source,
