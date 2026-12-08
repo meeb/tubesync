@@ -285,6 +285,8 @@ class JellyfinMediaServer(MediaServer):
             data = response.json()
             if 'Items' not in data:
                 raise ValidationError('Jellyfin Media Server returned unexpected data.')
+        except ValidationError:
+            raise
         # ruff: ignore[BLE001]
         except Exception as e:
             raise ValidationError(f'Connection error: {e}')
