@@ -13,7 +13,7 @@ from functools import partial
 from itertools import chain
 from operator import attrgetter, itemgetter
 from pathlib import Path
-from urllib.parse import urlunsplit, urlencode, urlparse
+from urllib.parse import unquote, urlunsplit, urlencode, urlparse
 from .errors import DatabaseConnectionError, QuerySetEmptyError
 
 
@@ -223,7 +223,8 @@ def parse_database_connection_string(database_connection_string):
     # user_pass never used
     # ruff: ignore[RUF059]
     user_pass, host_port = host_parts
-    username, password = user_pass_parts
+    # Reserved characters (such as '@' or ':') must be percent-encoded
+    username, password = map(unquote, user_pass_parts)
     host_port_parts = host_port.split(':')
     if len(host_port_parts) == 1:
         # No port number, assign a default port

@@ -143,6 +143,11 @@ class UtilsTestCase(TestCase):
         with self.assertRaises(DatabaseConnectionError):
             parse_database_connection_string(
                 'postgresql://tubesync:password@localhost:5432/tubesync/test')
+        # Percent-encoded characters in the username and password are decoded
+        database_dict = parse_database_connection_string(
+            'postgresql://tube%40sync:p%40ss%3Aw%2Ford%25@localhost:5432/tubesync')
+        self.assertEqual(database_dict['USER'], 'tube@sync')
+        self.assertEqual(database_dict['PASSWORD'], 'p@ss:w/ord%')
 
     def test_clean_filename(self):
         self.assertEqual(clean_filename('a'), 'a')
