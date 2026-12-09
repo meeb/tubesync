@@ -3,7 +3,7 @@ name: CI
 env:
   IMAGE_NAME: tubesync
   REGISTRY: ghcr.io
-  BASE_DEBIAN_UNHOLD_PKGS: 'libssl3t64'
+  BASE_DEBIAN_UNHOLD_PKGS: 'libc6 libssl3t64'
 
 on:
   workflow_dispatch:
