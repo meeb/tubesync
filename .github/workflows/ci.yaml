@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-slim
     outputs:
       IMAGE_NAME: ${{ env.IMAGE_NAME }}
-      BASE_DEBIAN_SNAPSHOT_URI: ''
+      BASE_DEBIAN_SNAPSHOT_URI: 'http://snapshot.debian.org/archive/debian/20261208T173329Z'
       BASE_DEBIAN_UNHOLD_PKGS: ${{ env.BASE_DEBIAN_UNHOLD_PKGS }}
       REGISTRY: ${{ env.REGISTRY }}
       ejs-latest-release: ${{ steps.ejs.outputs.latest-release }}
