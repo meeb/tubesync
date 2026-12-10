@@ -31,6 +31,7 @@ from ..youtube import (
 
 from ._migrations import media_file_storage
 from ._private import _srctype_dict
+from .source__tasks import get_feed
 
 
 class Source(db.models.Model):
@@ -599,6 +600,9 @@ class Source(db.models.Model):
         if not self.filter_text:
             return True
         return bool(re.search(self.filter_text, media_item_title))
+
+    def get_feed(self, /):
+        return get_feed(self.key, self.url, self.is_playlist)
 
     def get_index(self, url_type, /):
         indexer = self.INDEXERS.get(self.source_type, None)

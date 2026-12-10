@@ -3,7 +3,7 @@
 
 ARG BGUTIL_YTDLP_POT_PROVIDER_VERSION="2.0.2"
 ARG FFMPEG_VERSION="N"
-ARG YTDLP_EJS_VERSION="0.8.0"
+ARG YTDLP_EJS_VERSION="0.9.0"
 
 ARG ASFALD_VERSION="0.6.0"
 
@@ -220,7 +220,9 @@ ARG DESTDIR="/downloaded"
 ARG TAILWINDCSS_URL="https://github.com/tailwindlabs/tailwindcss/releases/latest/download"
 
 ARG TARGETARCH
-RUN set -eu ; \
+RUN --mount=type=secret,id=github_token \
+    GITHUB_API_KEY="$(cat /run/secrets/github_token || :)" ; \
+    set -eu ; \
 \
     decide_arch() { \
         case "${TARGETARCH}" in \
@@ -234,6 +236,7 @@ RUN set -eu ; \
     apt-get -y --no-install-recommends install busybox-static && \
     mkdir -p "${DESTDIR}" && \
     cd "${DESTDIR}" && \
+    { test -n "${GITHUB_API_KEY}" && export GITHUB_API_KEY || unset -v GITHUB_API_KEY ; } && \
     try_url="$(busybox wget -S -O - "${TAILWINDCSS_URL}/sha256sums.txt" 2>&1 | grep -ie '^  Location: ' | head -n 1 | cut -d ' ' -f 4-)" && \
     for url in 'sha256sums.txt' "tailwindcss-linux-${arch}" "tailwindcss-linux-${arch}-musl" ; \
     do \
@@ -244,6 +247,7 @@ RUN set -eu ; \
         TMPDIR="${DESTDIR}" asfald-latest -v -- "${url}" ; \
     done ; \
     unset -v arch try_url url ; \
+    unset -v GITHUB_API_KEY ; \
     cksum -a sha256 --check --warn --strict --ignore-missing sha256sums.txt && \
     mkdir -v -p "/verified/${TARGETARCH}" && \
     for binary in tailwindcss-linux-* ; \
@@ -289,7 +293,9 @@ ARG FFMPEG_URL="https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobu
 ARG DESTDIR="/downloaded"
 ARG TARGETARCH
 ADD "${FFMPEG_URL}/${FFMPEG_FILE_SUMS}" "${DESTDIR}/"
-RUN set -eu ; \
+RUN --mount=type=secret,id=github_token \
+    GITHUB_API_KEY="$(cat /run/secrets/github_token || :)" ; \
+    set -eu ; \
 \
     decide_arch() { \
         case "${TARGETARCH}" in \
@@ -301,6 +307,7 @@ RUN set -eu ; \
     FFMPEG_ARCH="$(decide_arch)" ; \
     FFMPEG_PREFIX_FILE="$( printf -- '%s' "${FFMPEG_PREFIX_FILE}" | cut -d '-' -f 1,2 )" ; \
     cd "${DESTDIR}" && \
+    { test -n "${GITHUB_API_KEY}" && export GITHUB_API_KEY || unset -v GITHUB_API_KEY ; } && \
     for url in $(awk ' \
       $2 ~ /^[*]?'"${FFMPEG_PREFIX_FILE}"'/ && /-'"${FFMPEG_ARCH}"'-/ { $1=""; print; } \
       ' "${DESTDIR}/${FFMPEG_FILE_SUMS}") ; \
@@ -308,7 +315,7 @@ RUN set -eu ; \
         url="${FFMPEG_URL}/${url# }" ; \
         TMPDIR="${DESTDIR}" asfald-latest -qv -- "${url}" ; \
     done ; \
-    unset -v url ; \
+    unset -v url GITHUB_API_KEY ; \
 \
     decide_expected() { \
         case "${TARGETARCH}" in \
@@ -336,14 +343,20 @@ COPY --from=ffmpeg-download /verified /verified
 ARG FFMPEG_PREFIX_FILE
 ARG FFMPEG_SUFFIX_FILE
 ARG TARGETARCH
-RUN set -eux ; \
+RUN --mount=type=cache,id=extracted-ffmpeg-tar-${TARGETARCH},sharing=private,target=/uncompressed \
+    set -eux ; \
+    apk --no-cache --no-progress add cmd:xz ; \
     mkdir -v /extracted ; \
     cd /extracted ; \
-    ln -s "/verified/${TARGETARCH}"/"${FFMPEG_PREFIX_FILE}"*"${FFMPEG_SUFFIX_FILE}" "/tmp/ffmpeg${FFMPEG_SUFFIX_FILE}" ; \
-    tar -tf "/tmp/ffmpeg${FFMPEG_SUFFIX_FILE}" | grep '/bin/\(ffmpeg\|ffprobe\)' > /tmp/files ; \
+    cp -v "/verified/${TARGETARCH}"/"${FFMPEG_PREFIX_FILE}"*"${FFMPEG_SUFFIX_FILE}" "/uncompressed/ffmpeg${FFMPEG_SUFFIX_FILE}" ; \
+    case "${FFMPEG_SUFFIX_FILE}" in \
+        (.tar.xz) \
+            xz -v -d "/uncompressed/ffmpeg${FFMPEG_SUFFIX_FILE}" ;; \
+    esac ; \
+    tar -tf /uncompressed/ffmpeg.tar | grep '/bin/\(ffmpeg\|ffprobe\)' > /tmp/files ; \
     tar -xop \
       --strip-components=2 \
-      -f "/tmp/ffmpeg${FFMPEG_SUFFIX_FILE}" \
+      -f /uncompressed/ffmpeg.tar \
       -T /tmp/files ; \
 \
     ls -AlR /extracted ;
@@ -481,7 +494,7 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
 FROM scratch AS quickjs
 COPY --from=quickjs-extracted /assimilated/qjs /usr/local/sbin/
 
-FROM tubesync-base AS tubesync-prepare-app
+FROM tubesync-asfald AS tubesync-prepare-app
 
 COPY tubesync /app
 
@@ -502,13 +515,18 @@ ADD --checksum=26475e9d3665b972c4aeb83b4dbaafcf64b88438 "https://github.com/Brai
 RUN ls -alR /app/bgutil-ytdlp-pot-provider
 
 ARG YTDLP_EJS_VERSION
-ADD "https://github.com/yt-dlp/ejs/archive/refs/tags/${YTDLP_EJS_VERSION}.tar.gz" /tmp/ejs.tar.gz
 ADD 'https://github.com/kikkia/yt-cipher/archive/refs/heads/master.tar.gz' /tmp/yt-cipher-master.tar.gz
-RUN mkdir -v /tmp/extracted && \
+RUN --mount=type=secret,id=github_token \
+    GITHUB_API_KEY="$(cat /run/secrets/github_token || :)" ; \
+    { test -n "${GITHUB_API_KEY}" && export GITHUB_API_KEY || unset -v GITHUB_API_KEY ; } && \
+    url="https://github.com/yt-dlp/ejs/releases/download/${YTDLP_EJS_VERSION}/yt_dlp_ejs-${YTDLP_EJS_VERSION}.tar.gz" && \
+    mkdir -v /tmp/extracted && \
+    TMPDIR='/tmp' asfald-latest -qv -o '/tmp/ejs.tar.gz' -- "${url}" && \
+    unset -v GITHUB_API_KEY && \
     tar -C /tmp/extracted/ -xvvpf '/tmp/yt-cipher-master.tar.gz' && \
     tar -C /tmp/extracted/ -xvvpf '/tmp/ejs.tar.gz' && \
     mkdir -v -p /app/yt-cipher/ejs && \
-    ( cd /tmp/extracted/ejs-*/ && mv -v * /app/yt-cipher/ejs/ ; ) && \
+    ( cd /tmp/extracted/yt_dlp_ejs-*/ && mv -v * /app/yt-cipher/ejs/ ; ) && \
     ( cd /tmp/extracted/yt-cipher-*/ && : >> deno.jsonc && mv -v src deno.* *.ts /app/yt-cipher/ ; ) && \
     ( test -s /app/yt-cipher/deno.jsonc || rm -f /app/yt-cipher/deno.jsonc ; ) && \
     ls -alR /app/yt-cipher && \
@@ -562,7 +580,6 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
   libonig5 \
   pkgconf \
   python3 \
-  python3-libsass \
   python3-pip-whl \
   python3-socks \
   busybox-syslogd \
@@ -719,7 +736,11 @@ RUN --mount=type=tmpfs,target=/cache \
 # Copy root
 COPY config/root /
 
-# patch hat-syslog
+# patch django_tasks_db
+COPY patches/django_tasks_db/ \
+    /usr/local/lib/python3/dist-packages/django_tasks_db/
+
+# patch hat_syslog
 COPY patches/hat/ \
     /usr/local/lib/python3/dist-packages/hat/
 
@@ -761,8 +782,15 @@ RUN set -x && \
   # Create /dev/log, using an empty configuration file
   busybox syslogd -l 7 \
     -O - -f /etc/s6-overlay/s6-rc.d/busybox-syslogd/dependencies.d/base && \
+  # Discard outbound hat-syslog TCP & UDP packets on 127.0.0.1:6514
+  ( /usr/bin/python3 -B -c 'import socketserver, threading; \
+      threading.Thread(target=socketserver.ThreadingTCPServer(( \
+        "127.0.0.1", 6514), \
+	socketserver.BaseRequestHandler).serve_forever, daemon=True).start(); \
+      socketserver.ThreadingUDPServer(( \
+        "127.0.0.1", 6514), \
+	socketserver.BaseRequestHandler).serve_forever()' & ) && \
   # Run any required app commands
-  /usr/bin/python3 -B /app/manage.py compilescss && \
   /usr/bin/python3 -B /app/manage.py collectstatic --no-input --link && \
   # Check gunicorn configuration copied from tubesync/tubesync/gunicorn.py
   gunicorn --config /app/tubesync/gunicorn.py --check-config && \
