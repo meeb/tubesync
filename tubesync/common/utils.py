@@ -307,44 +307,68 @@ def clean_emoji(s: str) -> str:
 
 
 def truncate_filename(filename: str, *, max_bytes=216, encoding='utf-8') -> str:
-    '''
-        Shortens a filename to fit within `max_bytes` bytes (not characters)
-        while keeping its extension intact. Filesystems limit name length in
-        bytes (commonly 255), so multi-byte titles can exceed the limit with
-        far fewer characters (see issue #522). The default budget leaves
-        headroom for prefixes/suffixes appended later (e.g. `.fNNN`,
-        `.part-FragNN` fragments written by yt-dlp during downloads).
+    """
+    Shortens a filename to fit within `max_bytes` bytes (not characters)
+    while keeping its extension intact. Filesystems limit name length in
+    bytes (commonly 255), so multi-byte titles can exceed the limit with
+    far fewer characters (see issue #522). The default budget leaves
+    headroom for prefixes/suffixes appended later (e.g. `.fNNN`,
+    `.part-FragNN` fragments written by yt-dlp during downloads).
 
-        Bytes are removed from the middle of the stem, keeping its start
-        (usually the beginning of the title) and its end (usually unique
-        suffixes such as the media key and format details, e.g.
-        `{title_full}_{key}_{format}` from the default media format), joined
-        by `_..._`. Truncation never splits a multi-byte character: partial
-        trailing/leading sequences are dropped when decoding.
-    '''
-    max_bytes = max(96, min(232, max_bytes))
+    Bytes are removed from the middle of the stem, keeping its start
+    (usually the beginning of the title) and its end (usually unique
+    suffixes such as the media key and format details, e.g.
+    `{title_full}_{key}_{format}` from the default media format), joined
+    by `_..._`. Truncation never splits a multi-byte character: partial
+    trailing/leading sequences are dropped when decoding.
+    """
     if not isinstance(filename, str):
         raise TypeError(f'filename must be a str, got {type(filename)}')
-    if len(filename.encode(encoding)) <= max_bytes:
+
+    full_bytes = filename.encode(encoding)
+    max_bytes = max(96, min(232, max_bytes))
+    if max_bytes >= len(full_bytes):
         return filename
+
+    marker = '_..._'
+    marker_bytes = marker.encode(encoding)
     path = Path(filename)
     name, ext = clean_filename(path.stem), clean_filename(path.suffix)
     ext_bytes = ext.encode(encoding)
-    marker = '_..._'
-    stem_budget = max_bytes - len(ext_bytes) - len(marker.encode(encoding))
-    if stem_budget <= 0:
-        # Pathological extension; fall back to a plain byte cut
-        name, ext_bytes = filename, b''
-        stem_budget = max_bytes - len(marker.encode(encoding))
     stem_bytes = name.encode(encoding)
-    # Keep the unique suffixes at the end of the stem intact (up to a third of
-    # the bytes limit), then fill the rest from the front.
+
+    # Very unlikely: The extension itself exceeds the total budget.
+    # We have no choice but to blind-cut the original string.
+    if max_bytes < len(ext_bytes):
+        return full_bytes[:max_bytes].decode(encoding, errors='ignore')
+
+    # Calculate how much room we have for the stem
+    available_stem_bytes = max_bytes - len(ext_bytes)
+
+    # SIMPLE TRUNCATION: Extension fits, but there's no room for the marker
+    # plus at least one byte of content.
+    # We prioritize the tail (resolution/fps) over the head (date) here.
+    if available_stem_bytes < 1 + len(marker_bytes):
+        # Guard against [-0:] slice returning the full string
+        tail_bytes = stem_bytes[-available_stem_bytes:] if 0 < available_stem_bytes else b''
+        tail = tail_bytes.decode(encoding, errors='ignore').lstrip()
+        return tail + ext
+
+    # SMART TRUNCATION: We have room for extension, marker, and stem content.
+    # This creates the "sandwich" that preserves both ends and cuts the middle.
+    stem_budget = available_stem_bytes - len(marker_bytes)
+
+    # Allocate budget between head and tail.
+    # tail_keep is capped at 1/3 of total budget to ensure the head isn't starved.
     tail_keep = min(stem_budget // 2, max_bytes // 3)
     head_keep = stem_budget - tail_keep
+
     head = stem_bytes[:head_keep].decode(encoding, errors='ignore').rstrip()
+    # Guard against [-0:] slice returning the full string
     tail_bytes = stem_bytes[-tail_keep:] if 0 < tail_keep else b''
     tail = tail_bytes.decode(encoding, errors='ignore').lstrip()
-    return head + marker + tail + ext_bytes.decode(encoding)
+
+    return head + marker + tail + ext
 
 
 def seconds_to_timestr(seconds):
