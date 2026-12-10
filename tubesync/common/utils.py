@@ -349,7 +349,9 @@ def truncate_filename(filename: str, *, max_bytes=216, encoding='utf-8') -> str:
     # plus at least one byte of content. 
     # We prioritize the tail (resolution/fps) over the head (date) here.
     if available_stem_bytes < 1 + len(marker_bytes):
-        tail = stem_bytes[-available_stem_bytes:].decode(encoding, errors='ignore').lstrip()
+        # Guard against [-0:] slice returning the full string
+        tail_bytes = stem_bytes[-available_stem_bytes:] if 0 < available_stem_bytes else b''
+        tail = tail_bytes.decode(encoding, errors='ignore').lstrip()
         return tail + ext
 
     # SMART TRUNCATION: We have room for extension, marker, and stem content.
@@ -363,7 +365,7 @@ def truncate_filename(filename: str, *, max_bytes=216, encoding='utf-8') -> str:
     
     head = stem_bytes[:head_keep].decode(encoding, errors='ignore').rstrip()
     # Guard against [-0:] slice returning the full string
-    tail_bytes = stem_bytes[-tail_keep:] if tail_keep > 0 else b''
+    tail_bytes = stem_bytes[-tail_keep:] if 0 < tail_keep else b''
     tail = tail_bytes.decode(encoding, errors='ignore').lstrip()
     
     return head + marker + tail + ext
