@@ -126,6 +126,21 @@ LOGGING = {
             'level': 'DEBUG',
             'msg_starts_with': 'Workers are up and running.',
         },
+        'drop_django_tasks_debug': {
+            '()': 'common.logs.RemoveSpecificLogFilter',
+            'logger_name': 'django.tasks',
+            'level': 'DEBUG',
+        },
+        'drop_django_tasks_info': {
+            '()': 'common.logs.RemoveSpecificLogFilter',
+            'logger_name': 'django.tasks',
+            'level': 'INFO',
+        },
+        'drop_peewee_debug': {
+            '()': 'common.logs.RemoveSpecificLogFilter',
+            'logger_name': 'peewee',
+            'level': 'DEBUG',
+        },
     },
     'formatters': {
         'default': {},
@@ -178,6 +193,7 @@ LOGGING = {
         'stderr': {
             'class': 'logging.StreamHandler',
             'level': 'DEBUG' if DEBUG else level_from_environment('TUBESYNC_LOG_LEVEL', 'INFO'),
+            'filters': ['drop_peewee_debug', 'drop_django_tasks_debug', 'drop_django_tasks_info'],
             'formatter': 'common',
         },
         'stderr_worker_process': {
