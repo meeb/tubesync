@@ -1,0 +1,27 @@
+#!/command/with-contenv bash
+
+set -e
+
+if [[ 'True' != "${TUBESYNC_DEBIAN_APT_UPGRADE:-False}" ]]
+then
+    apt-get distclean
+    exit 0
+fi
+
+curl -fsSLo /dev/shm/openresty-mirror.asc.tmp \
+    'https://tcely.github.io/openresty-repo-docker-mirror/openresty-mirror.asc'
+
+install -v -m 00644 /dev/shm/openresty-mirror.asc.tmp \
+    /etc/apt/keyrings/openresty-mirror.asc
+
+apt-mark showhold | xargs -r -t apt-mark unhold
+
+apt-get update
+
+apt-cache policy
+
+apt-get upgrade -y
+
+apt-get autopurge -y
+
+apt-get autoclean
