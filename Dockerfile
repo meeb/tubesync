@@ -81,9 +81,10 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
     rm -f /etc/apt/apt.conf.d/docker-clean ; \
     # Do not generate more /var/cache/apt/*cache.bin files
     # hopefully soon, this will be included in Debian images
-    printf -- >| /etc/apt/apt.conf.d/docker-disable-pkgcache \
+    printf -- >| /var/cache/apt/docker-disable-pkgcache \
         'Dir::Cache::%spkgcache "";\n' '' src ; \
-    chmod a+r /etc/apt/apt.conf.d/docker-disable-pkgcache ; \
+    install -v -m 00644 -t /etc/apt/apt.conf.d/ \
+        /var/cache/apt/docker-disable-pkgcache ; \
     # Create the directory for debconf
     mkdir -v /var/cache/debconf/docker-templates ; \
     set -x && \
@@ -91,11 +92,13 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
     # updated yet, upgrades cause more wasted space than
     # we want to accept. This should prevent apt from
     # upgrading packages that shipped with the image.
+    apt-mark showhold && \
     dpkg -s | \
-      grep -B 3 -e '^Status: install ok installed$' | \
-      grep -e '^Package: ' | \
-      cut -d : -f 2- | \
-      xargs -r -t apt-mark hold && \
+        grep -B 3 -e '^Status: install ok installed$' | \
+        grep -e '^Package: ' | \
+        cut -d : -f 2- | \
+        xargs -r -t apt-mark hold && \
+    # A few upgrades must be allowed for later installs to succeed
     apt-mark unhold tzdata ${BASE_DEBIAN_UNHOLD_PKGS} && \
     if [ -n "${BASE_DEBIAN_SNAPSHOT_URI}" ] ; then \
         _awk_prog='"URIs:" == $1 { \
@@ -114,12 +117,13 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
     # Include debian-backports.sources for manual use in a container
     _awk_prog='"Suites:" == $1 && /-security$/ { sub("security", "backports"); print; exit; }' && \
     _awk_output=$(awk "${_awk_prog}" /var/cache/apt/debian.sources.orig) && \
-    printf -- >| /etc/apt/sources.list.d/debian-backports.sources \
+    printf -- >| /var/cache/apt/debian-backports.sources \
         '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian' \
         "${_awk_output}" \
         'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' && \
     unset -v _awk_output _awk_prog && \
-    chmod a+r /etc/apt/sources.list.d/debian-backports.sources && \
+    install -v -m 00644 -t /etc/apt/sources.list.d/ \
+        /var/cache/apt/debian-backports.sources ; \
     # Install locales
     LC_ALL='C.UTF-8' LANG='C.UTF-8' LANGUAGE='C.UTF-8' \
     apt-get -y --no-install-recommends install locales && \
