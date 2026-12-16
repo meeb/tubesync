@@ -8,6 +8,18 @@ then
     exit 0
 fi
 
+if [[ ! -e /dev/shm/debian.sources.orig ]]
+then
+    cp -v -p -T /etc/apt/sources.list.d/debian.sources /dev/shm/debian.sources.orig
+fi
+
+_awk_prog='/^# URIs: http/ && /deb\.debian\.org/ { skip=1; sub("# ", ""); print; next; } skip { skip-=1; next; } "Check-Valid-Until:" == $1 { next; } 1'
+awk "${_awk_prog}" /etc/apt/sources.list.d/debian.sources >| /dev/shm/debian.sources.tmp
+unset -v _awk_prog
+
+install -v -m 00644 /dev/shm/debian.sources.tmp \
+    /etc/apt/sources.list.d/debian.sources
+
 curl -fsSLo /dev/shm/openresty-mirror.asc.tmp \
     'https://tcely.github.io/openresty-repo-docker-mirror/openresty-mirror.asc'
 
