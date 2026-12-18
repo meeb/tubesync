@@ -5,3 +5,4 @@ Components: openresty
 Architectures: amd64 arm64
 # https://tcely.github.io/openresty-repo-docker-mirror/openresty-mirror.asc
 Signed-By: /etc/apt/keyrings/openresty-mirror.asc
+Enabled: no

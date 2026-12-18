@@ -26,6 +26,9 @@ curl -fsSLo /dev/shm/openresty-mirror.asc.tmp \
 install -v -m 00644 /dev/shm/openresty-mirror.asc.tmp \
     /etc/apt/keyrings/openresty-mirror.asc
 
+sed -i -E 's/^(enabled:[[:space:]]*)no([[:space:]]*(#.*)?)$/\1yes\2/I' \
+    /etc/apt/sources.list.d/openresty.sources
+
 apt-mark showhold | xargs -r -t apt-mark unhold
 
 apt-get update
