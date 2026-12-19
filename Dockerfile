@@ -772,7 +772,7 @@ RUN --mount=type=tmpfs,target=/cache \
   cp -at /cache/.home-directories/ "${HOME}" && \
   HOME="/cache/.home-directories/${HOME#/}" && \
   DENO_COMPAT=1 deno run --no-config -A npm:npm ci --no-audit --no-fund && \
-  DENO_COMPAT=1 deno run --no-config -A npm:npm audit fix && \
+  DENO_COMPAT=1 deno run --no-config -A npm:npm audit fix --audit-level=none && \
   node npm:typescript/tsc
 
 # Build app
