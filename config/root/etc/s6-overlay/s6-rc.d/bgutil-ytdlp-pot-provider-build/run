@@ -13,10 +13,7 @@ command -v deno >/dev/null || \
 test '!' -d build || \
     test '!' -f build/main.js || \
     test '!' -d node_modules || \
-    exit 0 # nothing needs to be built
-
-command -v node > /dev/null || \
-    install -v -t /usr/local/bin ../node
+    exit 0  # nothing needs to be built
 
 chown -R app:app .
 
@@ -24,7 +21,7 @@ s6-setuidgid app \
     env HOME="${tmp_app_home}" DENO_COMPAT=1 deno run --no-config -A npm:npm ci --no-fund
 
 s6-setuidgid app \
-    env HOME="${tmp_app_home}" DENO_COMPAT=1 deno run --no-config -A npm:npm audit fix
+    env HOME="${tmp_app_home}" DENO_COMPAT=1 deno run --no-config -A npm:npm audit fix --audit-level=none
 
 s6-setuidgid app \
     env HOME="${tmp_app_home}" ../node npm:typescript/tsc
