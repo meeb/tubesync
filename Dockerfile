@@ -767,13 +767,13 @@ RUN --mount=type=tmpfs,target=/cache \
   XDG_CACHE_HOME='/cache' && export XDG_CACHE_HOME && \
   DENO_DIR='/cache/deno' && export DENO_DIR && \
   cd /app/bgutil-ytdlp-pot-provider/server && \
-  install -v -t /usr/local/bin ../node && \
+  chmod -c 00755 ../node && \
   mkdir -v -p /cache/.home-directories && \
   cp -at /cache/.home-directories/ "${HOME}" && \
   HOME="/cache/.home-directories/${HOME#/}" && \
   DENO_COMPAT=1 deno run --no-config -A npm:npm ci --no-audit --no-fund && \
-  DENO_COMPAT=1 deno run --no-config -A npm:npm audit fix && \
-  node npm:typescript/tsc
+  DENO_COMPAT=1 deno run --no-config -A npm:npm audit fix --audit-level=none && \
+  ../node npm:typescript/tsc
 
 # Build app
 RUN set -x && \
