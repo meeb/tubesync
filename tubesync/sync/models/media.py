@@ -474,7 +474,7 @@ class Media(models.Model):
             else:
                 acodec = ''
             if not is_audio_download:
-                fps = str(self.downloaded_fps)
+                fps = str(self.downloaded_fps) if self.downloaded_fps else ''
                 if fps:
                     fmt.append(f'{fps}fps')
                 if self.downloaded_hdr:
