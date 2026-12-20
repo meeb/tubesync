@@ -178,6 +178,32 @@ class FilepathTestCase(TestCase):
                          ('no-fancy-stuff-title_test_720p-720x1280-opus'
                           '-vp9-30fps-hdr.mkv'))
 
+    def test_media_filename_without_downloaded_fps(self):
+        downloaded_media = Media.objects.create(
+            key='nofps',
+            source=self.source,
+            metadata=metadata,
+            downloaded=True,
+            download_date=timezone.now(),
+            downloaded_format='720p',
+            downloaded_height=720,
+            downloaded_width=1280,
+            downloaded_audio_codec='opus',
+            downloaded_video_codec='vp9',
+            downloaded_container='mkv',
+            downloaded_fps=None,
+            downloaded_hdr=False,
+            downloaded_filesize=12345,
+        )
+        for downloaded_fps in (None, 0):
+            with self.subTest(downloaded_fps=downloaded_fps):
+                downloaded_media.downloaded_fps = downloaded_fps
+                self.assertEqual(downloaded_media.format_dict['fps'], '')
+                self.assertEqual(
+                    downloaded_media.format_dict['format'],
+                    '720p-vp9-opus',
+                )
+
     def test_media_filename_truncates_to_filesystem_byte_limit(self):
         # Filesystems limit each name component to 255 bytes (issue #522).
         # Multi-byte titles reach that with far fewer characters, and the
