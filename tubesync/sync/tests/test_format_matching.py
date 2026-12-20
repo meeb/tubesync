@@ -331,6 +331,12 @@ class FormatMatchingTestCase(TestCase):
         self.assertEqual((default['is_original'], default['is_default']), (False, True))
         self.assertEqual((plain['is_original'], plain['is_default']), (False, False))
 
+    def test_parse_media_format_normalizes_fps(self):
+        for value, expected in ((None, 0), ('60', 60), (59.94, 59), ('unknown', 0)):
+            with self.subTest(value=value):
+                parsed = parse_media_format({'format_id': 'x', 'fps': value})
+                self.assertEqual(parsed['fps'], expected)
+
     def test_audio_track_preference_audio_only(self):
         self.source.fallback = Val(Fallback.FAIL)
         self.source.source_resolution = Val(SourceResolution.AUDIO)

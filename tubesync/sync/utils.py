@@ -337,7 +337,7 @@ def parse_media_format(format_dict):
         'height': height,
         'width': width,
         'vcodec': vcodec,
-        'fps': format_dict.get('fps', 0),
+        'fps': fps,
         'vbr': format_dict.get('tbr', 0),
         'acodec': acodec,
         'abr': format_dict.get('abr', 0),
