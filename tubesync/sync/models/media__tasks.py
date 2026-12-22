@@ -18,7 +18,7 @@ from common.errors import (
     NoMetadataException,
 )
 from common.logger import log
-from common.utils import getenv, multi_key_sort
+from common.utils import getenv, mkdir_p, multi_key_sort
 from common.yt_dlp import retry_django_db
 from ..choices import Val, SourceResolution
 from ..utils import (
@@ -43,6 +43,7 @@ def copy_thumbnail(self):
         f' from: {self.thumb.path}'
         f' to: {self.thumbpath}'
     )
+    mkdir_p(Path(self.thumbpath).parent)
     # copyfile returns the destination, so we may as well pass that along
     return copyfile(self.thumb.path, self.thumbpath)
 
