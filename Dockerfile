@@ -280,6 +280,11 @@ FROM denoland/deno:bin AS deno-binaries
 FROM scratch AS deno
 COPY --from=deno-binaries /deno /usr/local/bin/
 
+FROM ghcr.io/coleifer/hueystore AS hueystore-binaries
+
+FROM scratch AS hueystore
+COPY --from=hueystore-binaries /hueystore /usr/local/bin/
+
 FROM tubesync-asfald AS ffmpeg-download
 ARG FFMPEG_DATE
 ARG FFMPEG_VERSION
