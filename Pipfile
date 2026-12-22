@@ -30,4 +30,5 @@ babi = "*"
 bgutil-ytdlp-pot-provider = "~=2.0.2"
 django-tasks-db = "==0.13.0"
 hat-syslog = "==0.7.30"
-huey = {extras = ["stats"], version = "==3.5.4"}
+huey = {extras = ["stats"], version = "~=3.5.5"}
+redis = "*"
