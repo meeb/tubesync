@@ -45,7 +45,15 @@ ghcr.io/meeb/tubesync:latest
 #### Media details
 ![TubeSync media-details](docs/desktop/media-details.png)
 
-<!-- Waiting for #1619 to be completed.
+#### Services
+![TubeSync Services](docs/desktop/services.png)
+
+#### Tasks
+![TubeSync Tasks](docs/desktop/tasks.png)
+
+#### Media Servers overview
+![TubeSync Media Servers](docs/desktop/media-servers.png)
+
 ### Mobile
 
 #### Dashboard
@@ -62,7 +70,15 @@ ghcr.io/meeb/tubesync:latest
 
 #### Media details
 ![TubeSync media-details](docs/mobile/media-details.png)
--->
+
+#### Services
+![TubeSync Services](docs/mobile/services.png)
+
+#### Tasks
+![TubeSync Tasks](docs/mobile/tasks.png)
+
+#### Media Servers overview
+![TubeSync Media Servers](docs/mobile/media-servers.png)
 
 </details>
 
