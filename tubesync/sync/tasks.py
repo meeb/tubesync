@@ -833,9 +833,7 @@ def scan_feed(context, source_id: str, /, deadline: str | None = None, max_attem
     new_keys = feed_keys.difference(qs.values_list('key', flat=True))
     for key in new_keys:
         md = dict(
-            id=key,
             channel=sr.get('author', {}).get('name'),
-            channel_id=key_map[key].get('video', {}).get('channelId'),
             channel_url=sr.get('author', {}).get('uri'),
             description=key_map[key].get('description'),
             epoch=round((now - Media.posix_epoch).total_seconds()),
