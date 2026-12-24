@@ -1,10 +1,20 @@
+from functools import wraps
 from random import random
 from django.conf import settings
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_safe
 from django.views.generic import View
-from django.http import HttpResponse, HttpResponseServerError, HttpResponseRedirect
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseServerError,
+    HttpResponseRedirect,
+)
 from django.core.exceptions import PermissionDenied
 from django.db import connection
+from . import oidc
+from .logger import log
 from .utils import get_client_ip
 from .context_processors import THEME_COOKIE_NAME
 
@@ -37,6 +47,76 @@ def error404(request, *args, **kwargs):
 
 def error500(request, *args, **kwargs):
     return render(request, 'error500.html', status=500) 
+
+
+def oidc_view(view):
+    """
+    The view only exists when an OpenID Connect provider is configured, and its
+    responses are never cached.
+    """
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not settings.OIDC_ISSUER:
+            raise Http404
+        return view(request, *args, **kwargs)
+
+    return never_cache(wrapper)
+
+
+def oidc_error(request, message, status):
+    return render(request, 'oidc-error.html', {'message': message}, status=status)
+
+
+@oidc_view
+@require_safe
+def oidc_login(request):
+    if request.oidc_signed_in:
+        return redirect(oidc.get_next_url(request, request.GET.get('next')))
+    try:
+        return redirect(oidc.start_login(request))
+    except oidc.ProviderError as e:
+        log.error(f'OpenID Connect provider is not usable: {str(e)!r}')
+        return oidc_error(
+            request, 'The login provider is not available. Try again later.', 503
+        )
+
+
+@oidc_view
+@require_safe
+def oidc_callback(request):
+    try:
+        return redirect(oidc.finish_login(request))
+    except oidc.ProviderError as e:
+        log.error(f'OpenID Connect provider is not usable: {str(e)!r}')
+        return oidc_error(
+            request, 'The login provider is not available. Try again later.', 503
+        )
+    except oidc.SubjectNotAllowedError as e:
+        log.warning(f'OpenID Connect login refused: {str(e)!r}')
+        return oidc_error(request, 'This account can not access TubeSync.', 403)
+    except oidc.LoginError as e:
+        log.warning(f'OpenID Connect login failed: {str(e)!r}')
+        return oidc_error(request, 'Your login could not be verified.', 400)
+
+
+@oidc_view
+@require_http_methods(['GET', 'HEAD', 'POST'])
+def oidc_logout(request):
+    if 'POST' == request.method:
+        request.session.flush()
+        return redirect('common:oidc-logout')
+    return render(request, 'oidc-logout.html')
+
+
+@oidc_view
+@require_safe
+def oidc_session(request):
+    """
+    Used by nginx to protect the pages that are not served by Django. The
+    middleware has already refused everyone who is not signed in.
+    """
+    return HttpResponse(status=204)
 
 
 class HealthCheckView(View):
