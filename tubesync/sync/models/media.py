@@ -1,3 +1,4 @@
+import contextlib
 import os
 import uuid
 import json
@@ -596,6 +597,8 @@ class Media(models.Model):
     def metadata_clear(self, /, *, save=False):
         self.metadata = None
         setattr(self, '_cached_metadata_dict', None)
+        with contextlib.suppress(ObjectDoesNotExist):
+            self.new_metadata.delete()
         if save:
             self.save()
 
