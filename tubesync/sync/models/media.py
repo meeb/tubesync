@@ -596,6 +596,10 @@ class Media(models.Model):
     def metadata_clear(self, /, *, save=False):
         self.metadata = None
         setattr(self, '_cached_metadata_dict', None)
+        try:
+            self.new_metadata.delete()
+        except ObjectDoesNotExist:
+            pass
         if save:
             self.save()
 
