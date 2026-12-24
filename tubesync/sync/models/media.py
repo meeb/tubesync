@@ -1,3 +1,4 @@
+import contextlib
 import os
 import uuid
 import json
@@ -474,7 +475,7 @@ class Media(models.Model):
             else:
                 acodec = ''
             if not is_audio_download:
-                fps = str(self.downloaded_fps)
+                fps = str(self.downloaded_fps) if self.downloaded_fps else ''
                 if fps:
                     fmt.append(f'{fps}fps')
                 if self.downloaded_hdr:
@@ -596,6 +597,8 @@ class Media(models.Model):
     def metadata_clear(self, /, *, save=False):
         self.metadata = None
         setattr(self, '_cached_metadata_dict', None)
+        with contextlib.suppress(ObjectDoesNotExist):
+            self.new_metadata.delete()
         if save:
             self.save()
 

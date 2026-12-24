@@ -1,8 +1,11 @@
 import json
 import logging
 import re
+from io import BytesIO, StringIO
 from pathlib import Path
+from unittest.mock import patch
 from django.conf import settings
+from django.core.management import call_command
 from django.template.loader import get_template
 from django.test import TestCase
 from django.utils import timezone
@@ -177,6 +180,76 @@ class FilepathTestCase(TestCase):
         self.assertEqual(test_media.filename,
                          ('no-fancy-stuff-title_test_720p-720x1280-opus'
                           '-vp9-30fps-hdr.mkv'))
+
+    def test_media_filename_without_downloaded_fps(self):
+        downloaded_media = Media.objects.create(
+            key='nofps',
+            source=self.source,
+            metadata=metadata,
+            downloaded=True,
+            download_date=timezone.now(),
+            downloaded_format='720p',
+            downloaded_height=720,
+            downloaded_width=1280,
+            downloaded_audio_codec='opus',
+            downloaded_video_codec='vp9',
+            downloaded_container='mkv',
+            downloaded_fps=None,
+            downloaded_hdr=False,
+            downloaded_filesize=12345,
+        )
+        for downloaded_fps in (None, 0):
+            with self.subTest(downloaded_fps=downloaded_fps):
+                downloaded_media.downloaded_fps = downloaded_fps
+                self.assertEqual(downloaded_media.format_dict['fps'], '')
+                self.assertEqual(
+                    downloaded_media.format_dict['format'],
+                    '720p-vp9-opus',
+                )
+
+    def test_source_slugname(self):
+        cases = (
+            ('Test_Name & Some+Thing!', 'test-name-and-someandthing'),
+            ('Выполняем задание', 'выполняем-задание'),
+            ('東京 チャンネル', '東京-チャンネル'),
+            ('Я' * 81, 'я' * 80),
+        )
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.source.name = name
+                self.assertEqual(self.source.slugname, expected)
+
+    def test_media_filename_keeps_cyrillic_source_and_title(self):
+        # Neither name may be stripped from the default format (issue #237)
+        self.source.name = 'Мой канал'
+        cyrillic_metadata = json.loads(metadata)
+        cyrillic_metadata['title'] = 'Выполняем задание на Python | PDF в MP3'
+        cyrillic_media = Media.objects.create(
+            key='cyrillickey',
+            source=self.source,
+            metadata=json.dumps(cyrillic_metadata),
+        )
+        self.assertIn(
+            '_мой-канал_выполняем-задание-на-python-pdf-в-mp3_cyrillickey_',
+            cyrillic_media.filename,
+        )
+
+    def test_add_subscriptions_with_cyrillic_names(self):
+        # The command uses the slug as the directory, which must be unique
+        names = ('Первый канал', 'Второй канал')
+        response = json.dumps({'subscriptions': [
+            {'snippet': {'title': name, 'resourceId': {'channelId': f'UC{n}'}}}
+            for n, name in enumerate(names)
+        ]}).encode()
+        with patch('urllib.request.urlopen', return_value=BytesIO(response)):
+            call_command(
+                'youtube-add-subscriptions',
+                'https://example.com/subscriptions.json',
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+        directories = Source.objects.filter(name__in=names).values_list('directory', flat=True)
+        self.assertCountEqual(directories, ('первый-канал', 'второй-канал'))
 
     def test_media_filename_truncates_to_filesystem_byte_limit(self):
         # Filesystems limit each name component to 255 bytes (issue #522).
