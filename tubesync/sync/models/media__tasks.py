@@ -454,7 +454,19 @@ def failed_format(self, format_str, /, *, cause=None, exc=None):
         for f in formats
         if f.get('format_id') not in (t[0],)
     ]
-    self.save_to_metadata(field, new_formats)
+    if new_formats:
+        self.save_to_metadata(field, new_formats)
+    else:
+        # save_to_metadata() only prunes numbers above the new last entry, so the
+        # rows of the format we just removed would stay and bring it back.
+        self.new_metadata.format.filter(
+            site=self.new_metadata.site, key=self.new_metadata.key
+        ).delete()
+    metadata = self.new_metadata
+    metadata.refresh_from_db(fields=['value'])
+    metadata.value['formats_epoch'] = 0
+    metadata.save(update_fields=['value'])
+    self._cached_metadata_dict = None
 
 
 def refresh_formats(self):
