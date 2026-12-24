@@ -187,32 +187,9 @@ You can enable basic HTTP authentication by setting the `HTTP_USER` and `HTTP_PA
 environment variables. See the [environment variables reference](https://github.com/meeb/tubesync/wiki/Environment-Variables#authentication)
 for details.
 
-### OpenID Connect
-
-TubeSync can also use an OpenID Connect provider, such as Authelia, Authentik or
-Pocket ID, so that you sign in with your existing account instead of the browser's
-password prompt:
-
-1. Create a confidential client at your provider, with the authorization code flow and
-   PKCE (`S256`). The redirect URI is the address of your TubeSync followed by
-   `/oidc/callback`, such as `https://tubesync.example.com/oidc/callback`.
-2. Limit who can use that client. Everyone who can sign in has full access to TubeSync.
-   If your provider can't do this, set `TUBESYNC_OIDC_ALLOWED_SUBJECTS`.
-3. Set these environment variables:
-
-```yml
-      - TUBESYNC_OIDC_ISSUER=https://id.example.com
-      - TUBESYNC_OIDC_CLIENT_ID=tubesync
-      - TUBESYNC_OIDC_CLIENT_SECRET=some-long-secret
-```
-
-The issuer has to be exactly the `issuer` that is published by your provider at
-`/.well-known/openid-configuration`, including a trailing slash if it has one.
-
-With only these set, OpenID Connect is the only way in. If `HTTP_USER` and `HTTP_PASS`
-are set as well, scripts can keep using them, but browsers are sent to the provider and
-only ask for them while it is offline. The accounts for the Django admin are separate
-and are not changed by this.
+You can also sign in with an OpenID Connect provider, such as Authelia, Authentik or
+Pocket ID. See the [OpenID Connect guide](https://github.com/meeb/tubesync/wiki/OpenID-Connect)
+for details.
 
 
 # Updating
@@ -332,12 +309,6 @@ useful if you are manually installing TubeSync in some other environment. These 
 | LISTEN_PORT                  | Port number for `gunicorn` to listen on                       | 8080                                                                          |
 | HTTP_USER                    | Sets the username for HTTP basic authentication               | some-username                                                                 |
 | HTTP_PASS                    | Sets the password for HTTP basic authentication               | some-secure-password                                                          |
-| TUBESYNC_OIDC_ISSUER         | Enable OpenID Connect with this issuer                        | https://id.example.com                                                        |
-| TUBESYNC_OIDC_CLIENT_ID      | Client ID from the OpenID Connect provider                    | tubesync                                                                      |
-| TUBESYNC_OIDC_CLIENT_SECRET  | Client secret from the OpenID Connect provider                | some-long-secret                                                              |
-| TUBESYNC_OIDC_ALLOWED_SUBJECTS | Only accept these `sub` claims, defaults to everyone          | 248289761001,some-other-subject                                               |
-| TUBESYNC_OIDC_PUBLIC_URL     | Public address, if it is not detected correctly               | https://tubesync.example.com                                                  |
-| TUBESYNC_OIDC_CA_FILE        | CA certificate (PEM), if the provider uses a private CA       | /config/oidc-ca.pem                                                           |
 | DATABASE_CONNECTION          | Optional external database connection details                 | postgresql://user:pass@host:port/database          |
 
 
