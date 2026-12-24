@@ -356,7 +356,13 @@ class Source(db.models.Model):
     @property
     def slugname(self):
         replaced = self.name.replace('_', '-').replace('&', 'and').replace('+', 'and')
-        return slugify(replaced)[:80]
+        slugified = slugify(replaced, allow_unicode=True)
+        encoding = os.sys.getfilesystemencoding()
+        decoded = slugified.encode(
+            encoding=encoding,
+            errors='ignore',
+        ).decode(encoding=encoding)
+        return decoded[:80]
 
     def deactivate(self):
         self.download_media = False
