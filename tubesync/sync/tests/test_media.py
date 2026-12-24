@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 from xml.etree import ElementTree
 from django.conf import settings
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 from sync.models import Source, Media
@@ -255,3 +256,25 @@ class MediaFilterTestCase(TestCase):
         self.assertIsNone(self.media.downloaded_video_codec)
         self.assertIsNone(self.media.downloaded_fps)
         self.assertFalse(self.media.downloaded_hdr)
+
+
+class TVShowNFOTestCase(TestCase):
+    def setUp(self):
+        # Disable general logging for test case
+        logging.disable(logging.CRITICAL)
+        self.source = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL_ID),
+            key='UCaaaaaaaaaaaaaaaaaaaaaQ',
+            name='Tom & Jerry <Official>',
+            directory='tvshow-nfo-directory',
+            write_nfo=True,
+        )
+        self.source.make_directory()
+        self.nfo_path = self.source.directory_path / 'tvshow.nfo'
+        self.addCleanup(lambda: self.nfo_path.unlink(missing_ok=True))
+
+    def test_tvshow_nfo_escapes_xml_characters(self):
+        call_command('create-tvshow-nfo', self.source.key, name=['Q&A', 'Channel'])
+        nfo_tree = ElementTree.fromstring(self.nfo_path.read_text())
+        self.assertEqual(nfo_tree.find('title').text, 'Tom & Jerry <Official>')
+        self.assertEqual(nfo_tree.find('studio').text, 'Q&A Channel')

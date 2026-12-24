@@ -1,5 +1,6 @@
 import base64
 import binascii
+from xml.sax.saxutils import escape
 from common.logger import log
 from django.utils.translation import gettext_lazy as _
 from sync.models import Source
@@ -74,9 +75,9 @@ class Command(BaseCommand):
                 return
             content = f'''\
 <tvshow>
-    <title>{source.name}</title>
+    <title>{escape(source.name)}</title>
     <uniqueid type="Youtube" default="true">{source.key}</uniqueid>
-    <studio>{channel_name}</studio>
+    <studio>{escape(channel_name)}</studio>
     <tag>Youtube</tag>
     <tag>{channel_id or ''}</tag>
 </tvshow>
