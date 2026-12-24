@@ -459,10 +459,12 @@ def failed_format(self, format_str, /, *, cause=None, exc=None):
         return
     # save_to_metadata() only prunes numbers above the new last entry, so the
     # rows of the format we just removed would stay and bring it back.
-    self.new_metadata.format.filter(
-        site=self.new_metadata.site, key=self.new_metadata.key
-    ).delete()
-    setattr(self, '_cached_metadata_dict', None)
+    metadata = self.new_metadata
+    metadata.format.filter(site=metadata.site, key=metadata.key).delete()
+    # Zero the timestamp so the next refresh re-indexes instead of skipping.
+    metadata.value['formats_epoch'] = 0
+    metadata.save(update_fields=['value'])
+    self._cached_metadata_dict = None
 
 
 def refresh_formats(self):

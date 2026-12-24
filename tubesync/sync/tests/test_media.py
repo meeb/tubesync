@@ -71,6 +71,7 @@ class MediaTestCase(TestCase):
         self.media.failed_format('18')
         self.assertEqual(self.media.new_metadata.format.count(), 0)
         self.assertEqual(self.media.formats, [])
+        self.assertEqual(self.media.loaded_metadata['formats_epoch'], 0)
 
 
 class MediaFilterTestCase(TestCase):
