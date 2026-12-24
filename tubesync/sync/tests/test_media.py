@@ -63,6 +63,18 @@ class MediaTestCase(TestCase):
             self.assertEqual(expected_node.tag, nfo_node.tag)
             self.assertEqual(expected_node.text, nfo_node.text)
 
+    def test_metadata_clear_removes_stored_formats(self):
+        self.media.ingest_metadata({
+            'extractor_key': 'Youtube',
+            'id': 'mediakey',
+            'formats': [{'format_id': '18'}],
+        })
+        self.assertEqual(self.media.formats, [{'format_id': '18'}])
+        self.media.metadata_clear(save=True)
+        self.media.refresh_from_db()
+        self.assertIsNone(self.media.metadata)
+        self.assertEqual(self.media.formats, [])
+
 
 class MediaFilterTestCase(TestCase):
     def setUp(self):
