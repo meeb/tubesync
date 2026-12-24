@@ -17,7 +17,7 @@ class OIDCMiddleware(BasicAuthMiddleware):
 
     Without a provider this is exactly the HTTP basic authentication from above.
     With a provider the basic credentials are only accepted when they were also
-    configured, and browsers are never asked for them.
+    configured, and browsers are only asked for them while it is offline.
     """
 
     def process_request(self, request):
@@ -28,6 +28,9 @@ class OIDCMiddleware(BasicAuthMiddleware):
             return None
         if request.path_info in settings.OIDC_ALWAYS_ALLOW_URIS:
             return None
-        if not settings.BASICAUTH_DISABLE and 'Authorization' in request.headers:
+        if not settings.BASICAUTH_DISABLE and (
+            'Authorization' in request.headers
+            or oidc.OFFLINE_COOKIE_NAME in request.COOKIES
+        ):
             return super().process_request(request)
         return oidc.login_required(request)

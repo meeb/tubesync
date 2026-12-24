@@ -194,8 +194,9 @@ The issuer has to be exactly the `issuer` that is published by your provider at
 `/.well-known/openid-configuration`, including a trailing slash if it has one.
 
 With only these set, OpenID Connect is the only way in. If `HTTP_USER` and `HTTP_PASS`
-are set as well, scripts can keep using them, but browsers are always sent to the
-provider. The accounts for the Django admin are separate and are not changed by this.
+are set as well, scripts can keep using them, but browsers are sent to the provider and
+only ask for them while it is offline. The accounts for the Django admin are separate
+and are not changed by this.
 
 
 # Updating

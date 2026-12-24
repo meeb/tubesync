@@ -68,6 +68,20 @@ def oidc_error(request, message, status):
     return render(request, 'oidc-error.html', {'message': message}, status=status)
 
 
+def oidc_offline(request, error):
+    log.error(f'OpenID Connect provider is not usable: {str(error)!r}')
+    if settings.BASICAUTH_DISABLE:
+        return oidc_error(
+            request, 'The login provider is not available. Try again later.', 503
+        )
+    # Let the page itself ask for the HTTP basic authentication, for a few minutes
+    response = redirect(oidc.get_next_url(request, request.GET.get('next')))
+    response.set_cookie(
+        oidc.OFFLINE_COOKIE_NAME, '1', max_age=300, httponly=True, samesite='Lax'
+    )
+    return response
+
+
 @oidc_view
 @require_safe
 def oidc_login(request):
@@ -76,10 +90,7 @@ def oidc_login(request):
     try:
         return redirect(oidc.start_login(request))
     except oidc.ProviderError as e:
-        log.error(f'OpenID Connect provider is not usable: {str(e)!r}')
-        return oidc_error(
-            request, 'The login provider is not available. Try again later.', 503
-        )
+        return oidc_offline(request, e)
 
 
 @oidc_view
@@ -88,10 +99,7 @@ def oidc_callback(request):
     try:
         return redirect(oidc.finish_login(request))
     except oidc.ProviderError as e:
-        log.error(f'OpenID Connect provider is not usable: {str(e)!r}')
-        return oidc_error(
-            request, 'The login provider is not available. Try again later.', 503
-        )
+        return oidc_offline(request, e)
     except oidc.SubjectNotAllowedError as e:
         log.warning(f'OpenID Connect login refused: {str(e)!r}')
         return oidc_error(request, 'This account can not access TubeSync.', 403)

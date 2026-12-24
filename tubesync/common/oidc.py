@@ -7,7 +7,6 @@ only remembered in the session.
 """
 
 from datetime import timedelta
-from functools import cache
 from urllib.parse import urlencode, urljoin
 
 from authlib.common.errors import AuthlibBaseError
@@ -22,6 +21,7 @@ from requests import RequestException
 
 
 CLIENT_NAME = 'tubesync'
+OFFLINE_COOKIE_NAME = 'tubesync_oidc_offline'
 SESSION_KEY = 'oidc'
 TIMEOUT = 10  # Seconds
 
@@ -44,10 +44,10 @@ class SubjectNotAllowedError(LoginError):
     """
 
 
-@cache
 def get_client():
     """
-    One client for each process, because it keeps the metadata and signing keys.
+    Not kept between logins, because it would also keep the metadata and could not
+    notice that the provider is offline.
     """
     return OAuth().register(
         CLIENT_NAME,

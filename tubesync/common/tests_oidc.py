@@ -15,7 +15,7 @@ from django.utils import timezone
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 
-from . import oidc
+from .oidc import OFFLINE_COOKIE_NAME
 from .utils import validate_oidc_settings
 
 
@@ -125,9 +125,6 @@ class OIDCTestCase(TestCase):
         overrides.enable()
         self.addCleanup(overrides.disable)
 
-        oidc.get_client.cache_clear()
-        self.addCleanup(oidc.get_client.cache_clear)
-
     def start_login(self, next_url=None, **extra):
         query = {'next': next_url} if next_url else {}
         response = self.client.get('/oidc/login', query, **extra)
@@ -219,6 +216,29 @@ class OIDCGateTestCase(OIDCTestCase):
         self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
         # Browsers are sent to the provider instead of seeing the popup
         response = self.client.get('/sources')
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+
+    @override_settings(BASICAUTH_DISABLE=False, BASICAUTH_USERS={'user': 'pass'})
+    def test_basic_authentication_replaces_an_offline_provider(self):
+        # The provider worked before, so nothing may be remembered about it
+        self.start_login()
+        self.provider.available = False
+        with self.assertLogs('tubesync', 'ERROR'):
+            response = self.client.get('/oidc/login', {'next': '/tasks'})
+        self.assertRedirects(response, '/tasks', fetch_redirect_response=False)
+        response = self.client.get('/tasks')
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+        self.assertIn('WWW-Authenticate', response)
+        response = self.client.get('/tasks', HTTP_AUTHORIZATION=BASIC_AUTH)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        # The provider is asked again soon
+        del self.client.cookies[OFFLINE_COOKIE_NAME]
+        response = self.client.get('/tasks')
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+
+    def test_offline_cookie_does_not_weaken_oidc_only(self):
+        self.client.cookies[OFFLINE_COOKIE_NAME] = '1'
+        response = self.client.get('/tasks', HTTP_AUTHORIZATION=BASIC_AUTH)
         self.assertEqual(response.status_code, HTTPStatus.FOUND)
 
 
