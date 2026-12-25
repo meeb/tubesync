@@ -1244,7 +1244,8 @@ def upgrade_media(media_id):
         if not media.downloaded:
             raise CancelExecution(_('media not downloaded'))
         format_str = media.get_format_str()
-        downloaded_height = media.downloaded_height or 0
+        downloaded_dict = media.get_display_format(format_str)
+        downloaded_height = int(downloaded_dict.get('height') or 0)
         if not downloaded_height:
             if media.source.is_audio:
                 raise CancelExecution(_('upgrading audio is unsupported'), retry=False)
