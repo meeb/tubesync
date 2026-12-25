@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from django.conf import settings
-from django.core.management import call_command, CommandError
+from django.core.management import call_command
 from django.template.loader import get_template
 from django.test import TestCase
 from django.utils import timezone
@@ -282,16 +282,15 @@ class FilepathTestCase(TestCase):
 
     def test_add_subscriptions_http_error(self):
         error = HTTPError('https://example.com', 500, 'Server Error', {}, None)
-        with (
-            patch('urllib.request.urlopen', side_effect=error),
-            self.assertRaises(CommandError),
-        ):
+        stderr = StringIO()
+        with patch('urllib.request.urlopen', side_effect=error):
             call_command(
                 'youtube-add-subscriptions',
                 'https://example.com/subscriptions.json',
                 stdout=StringIO(),
-                stderr=StringIO(),
+                stderr=stderr,
             )
+        self.assertIn('Failed to fetch subscriptions', stderr.getvalue())
         self.assertFalse(Source.objects.exclude(pk=self.source.pk).exists())
 
     def test_media_filename_truncates_to_filesystem_byte_limit(self):

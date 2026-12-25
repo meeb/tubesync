@@ -1,6 +1,6 @@
 import json
 import urllib
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 from common.json_encoder import JSONEncoder
 from sync.choices import Val, YouTube_SourceType # noqa
 from sync.models import Source
@@ -24,7 +24,7 @@ class Command(BaseCommand):
             with urllib.request.urlopen(request) as response:
                 info = json.loads(response.read().decode())
         except urllib.error.HTTPError as e:
-            raise CommandError(f'Failed to fetch subscriptions: {e}') from e
+            self.stderr.write(f'Failed to fetch subscriptions: {e}')
         subscriptions = info.get('subscriptions', [])
         keys = ('channelId', 'resourceId', 'title',)
         sources = [
