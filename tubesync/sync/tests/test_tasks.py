@@ -74,9 +74,11 @@ class TasksTestCase(TestCase):
             downloaded=True, downloaded_height=2160, downloaded_format='2160p',
             downloaded_video_codec='VP9', downloaded_audio_codec='OPUS',
         )
-        with patch('sync.tasks.download_media_file.call_local') as download_mock:
-            with self.assertRaises(CancelExecution):
-                upgrade_media.call_local(str(media.pk))
+        with (
+            patch('sync.tasks.download_media_file.call_local') as download_mock,
+            self.assertRaises(CancelExecution),
+        ):
+            upgrade_media.call_local(str(media.pk))
         download_mock.assert_not_called()
 
     def test_upgrade_media_skips_audio_download(self):
@@ -88,7 +90,9 @@ class TasksTestCase(TestCase):
             downloaded=True, downloaded_height=None,
             downloaded_format=Val(SourceResolution.AUDIO), downloaded_audio_codec='OPUS',
         )
-        with patch('sync.tasks.download_media_file.call_local') as download_mock:
-            with self.assertRaises(CancelExecution):
-                upgrade_media.call_local(str(media.pk))
+        with (
+            patch('sync.tasks.download_media_file.call_local') as download_mock,
+            self.assertRaises(CancelExecution),
+        ):
+            upgrade_media.call_local(str(media.pk))
         download_mock.assert_not_called()
