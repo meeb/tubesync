@@ -228,14 +228,9 @@ def _ext_insert(conn, columns, values, transaction=False):
     sql = (f"INSERT INTO log ({', '.join(columns)}) "
            f"VALUES ({', '.join('?' * len(columns))})")
     if transaction and not conn.in_transaction:
-        conn.execute("BEGIN")
-        try:
+        with conn:
+            conn.execute("BEGIN")
             c = conn.executemany(sql, values)
-        except Exception:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
-            raise
-        conn.execute("COMMIT")
     else:
         c = conn.executemany(sql, values)
     rowcount = c.rowcount
