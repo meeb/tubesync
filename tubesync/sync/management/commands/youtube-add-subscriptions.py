@@ -1,6 +1,6 @@
 import json
 import urllib
-from django.core.management.base import BaseCommand, CommandError # noqa
+from django.core.management.base import BaseCommand
 from common.json_encoder import JSONEncoder
 from sync.choices import Val, YouTube_SourceType # noqa
 from sync.models import Source
@@ -24,7 +24,7 @@ class Command(BaseCommand):
             with urllib.request.urlopen(request) as response:
                 info = json.loads(response.read().decode())
         except urllib.error.HTTPError as e:
-            self.stderr.write(e)
+            self.stderr.write(f'Failed to fetch subscriptions: {e}')
         subscriptions = info.get('subscriptions', [])
         keys = ('channelId', 'resourceId', 'title',)
         sources = [
@@ -39,10 +39,25 @@ class Command(BaseCommand):
         source_objs = [
             Source(key=s[keys[1]][keys[0]], name=s[keys[2]]) for s in sources
         ]
+        names = set(Source.objects.values_list('name', flat=True))
+        directories = set(Source.objects.values_list('directory', flat=True))
         for source in source_objs:
+            base_name = source.name[:90]
+            n = 2
+            while source.name in names:
+                source.name = f'{base_name} ({n})'
+                n += 1
+            names.add(source.name)
             source.source_type = YouTube_SourceType.CHANNEL_ID
             source.copy_channel_images = True
-            source.directory = source.slugname
+            base_dir = (source.slugname or source.key)[:90]
+            directory = base_dir
+            n = 2
+            while directory in directories:
+                directory = f'{base_dir}-{n}'
+                n += 1
+            source.directory = directory
+            directories.add(directory)
             source.embed_thumbnail = True
             source.enable_sponsorblock = False
             source.prefer_60fps = False
