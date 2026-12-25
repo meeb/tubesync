@@ -4,8 +4,9 @@ import re
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 from django.conf import settings
-from django.core.management import call_command
+from django.core.management import call_command, CommandError
 from django.template.loader import get_template
 from django.test import TestCase
 from django.utils import timezone
@@ -250,6 +251,46 @@ class FilepathTestCase(TestCase):
             )
         directories = Source.objects.filter(name__in=names).values_list('directory', flat=True)
         self.assertCountEqual(directories, ('первый-канал', 'второй-канал'))
+
+    def test_add_subscriptions_deduplicates_names_and_directories(self):
+        existing = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL),
+            key='existingkey',
+            name='Existing',
+            directory='foo-and-bar',
+        )
+        titles = ('Foo & Bar', 'Foo and Bar', 'Foo and Bar', '🎬')
+        response = json.dumps({'subscriptions': [
+            {'snippet': {'title': title, 'resourceId': {'channelId': f'UCsub{n}'}}}
+            for n, title in enumerate(titles)
+        ]}).encode()
+        with patch('urllib.request.urlopen', return_value=BytesIO(response)):
+            call_command(
+                'youtube-add-subscriptions',
+                'https://example.com/subscriptions.json',
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+        subs = Source.objects.exclude(pk__in=(self.source.pk, existing.pk))
+        self.assertEqual(subs.count(), len(titles))
+        directories = list(subs.values_list('directory', flat=True))
+        self.assertTrue(all(directories))
+        self.assertEqual(len(set(directories)), len(titles))
+        self.assertNotIn('foo-and-bar', directories)
+        names = list(subs.values_list('name', flat=True))
+        self.assertEqual(len(set(names)), len(names))
+
+    def test_add_subscriptions_http_error(self):
+        error = HTTPError('https://example.com', 500, 'Server Error', {}, None)
+        with patch('urllib.request.urlopen', side_effect=error):
+            with self.assertRaises(CommandError):
+                call_command(
+                    'youtube-add-subscriptions',
+                    'https://example.com/subscriptions.json',
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+        self.assertFalse(Source.objects.exclude(pk=self.source.pk).exists())
 
     def test_media_filename_truncates_to_filesystem_byte_limit(self):
         # Filesystems limit each name component to 255 bytes (issue #522).
