@@ -16,14 +16,21 @@
   <body>
 
     <header class="pt-4 pb-4">
-      <div class="container">
+      <div class="container is-flex is-align-items-center is-justify-content-space-between">
         <a href="{% url 'sync:dashboard' %}" class="is-flex is-align-items-center">
           {% include 'tubesync.svg' with width='3rem' height='3rem' %}
           <h1>TubeSync</h1>
         </a>
+        {% if request.oidc_signed_in %}
+        <a href="{% url 'common:oidc-logout' %}" class="px-3" aria-label="Sign out">
+          <span class="icon"><i class="fas fa-sign-out-alt"></i></span>
+          <span class="is-hidden-mobile">Sign out</span>
+        </a>
+        {% endif %}
       </div>
     </header>
 
+    {% block navigation %}
     <nav class="navbar" role="navigation" aria-label="main navigation">
       <div class="container">
         <div class="navbar-menu is-active">
@@ -66,6 +73,7 @@
         </div>
       </div>
     </nav>
+    {% endblock %}
 
     <main class="py-2">
       <div class="container">
@@ -73,6 +81,7 @@
       </div>
     </main>
 
+    {% block footer %}
     <footer class="pt-2 pb-1">
       <div class="container">
         <p>
@@ -89,6 +98,7 @@
         </p>
       </div>
     </footer>
+    {% endblock %}
 
   </body>
 

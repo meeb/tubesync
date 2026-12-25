@@ -2,7 +2,7 @@ from django import VERSION as DJANGO_VERSION
 from pathlib import Path
 from common.huey import sqlite_tasks
 from common.logs import level_from_environment, syslog
-from common.utils import getenv
+from common.utils import getenv, validate_oidc_settings
 from sync.choices import TaskQueue
 
 
@@ -44,7 +44,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
-    'common.middleware.BasicAuthMiddleware',
+    'common.middleware.OIDCMiddleware',
 ]
 
 
@@ -219,6 +219,10 @@ LOGGING = {
         'level': 'DEBUG',
     },
     'loggers': {
+        # The debug messages contain secrets of the login in progress
+        'authlib': {
+            'level': 'INFO',
+        },
         'common.logs.syslog.hat': {
             'handlers': ['syslog'],
             'level': 'DEBUG',
@@ -355,6 +359,23 @@ BASICAUTH_ALWAYS_ALLOW_URIS = ('/healthcheck',)
 BASICAUTH_USERS = {}
 
 
+# OpenID Connect is used when there is an issuer, for example Authelia,
+# Authentik or Pocket ID
+OIDC_ISSUER = ''                            # Exactly as published by the provider
+OIDC_CLIENT_ID = ''
+OIDC_CLIENT_SECRET = ''
+OIDC_ALLOWED_SUBJECTS = ()                  # 'sub' claims to accept (empty for no limit)
+OIDC_CA_FILE = None                         # PEM file, when the provider has a private CA
+OIDC_PUBLIC_URL = ''                        # Detected from the request when empty
+OIDC_SESSION_AGE = 8*(60*60)                # Seconds until the provider is asked again
+OIDC_ALWAYS_ALLOW_URIS = (
+    '/healthcheck',
+    '/oidc/login',
+    '/oidc/callback',
+    '/oidc/logout',
+)
+
+
 HEALTHCHECK_FIREWALL = True
 HEALTHCHECK_ALLOWED_IPS = ('127.0.0.1',)
 
@@ -461,6 +482,11 @@ except ImportError as e:
 
     sys.stderr.write(f'Unable to import local_settings: {e}\n')
     sys.exit(1)
+
+
+validate_oidc_settings(OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET)
+if OIDC_PUBLIC_URL.startswith('https://'):
+    SESSION_COOKIE_SECURE = True
 
 
 try:
