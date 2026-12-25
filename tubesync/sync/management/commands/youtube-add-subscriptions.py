@@ -1,5 +1,5 @@
 import json
-import urllib.request
+import urllib
 from django.core.management.base import BaseCommand, CommandError
 from common.json_encoder import JSONEncoder
 from sync.choices import Val, YouTube_SourceType # noqa

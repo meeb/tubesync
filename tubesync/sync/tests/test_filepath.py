@@ -282,14 +282,16 @@ class FilepathTestCase(TestCase):
 
     def test_add_subscriptions_http_error(self):
         error = HTTPError('https://example.com', 500, 'Server Error', {}, None)
-        with patch('urllib.request.urlopen', side_effect=error):
-            with self.assertRaises(CommandError):
-                call_command(
-                    'youtube-add-subscriptions',
-                    'https://example.com/subscriptions.json',
-                    stdout=StringIO(),
-                    stderr=StringIO(),
-                )
+        with (
+            patch('urllib.request.urlopen', side_effect=error),
+            self.assertRaises(CommandError),
+        ):
+            call_command(
+                'youtube-add-subscriptions',
+                'https://example.com/subscriptions.json',
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
         self.assertFalse(Source.objects.exclude(pk=self.source.pk).exists())
 
     def test_media_filename_truncates_to_filesystem_byte_limit(self):
