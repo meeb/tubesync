@@ -90,7 +90,7 @@ class Database(aio.Resource):
                    entry.msg.msg)
                   for entry in entries]
         entry_ids = await self._async_group.spawn(
-            self._executor, _ext_insert, self._conn, columns, values)
+            self._executor, _ext_insert, self._conn, columns, values, True)
         mlog.debug("entries added to database (entry count: %s)",
                    len(entry_ids))
 
@@ -224,19 +224,20 @@ def _ext_delete(conn, first_id):
     return c.rowcount
 
 
-def _ext_insert(conn, columns, values):
-    autocommit = not conn.in_transaction
-    if autocommit:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        c = conn.executemany(f"INSERT INTO log ({', '.join(columns)}) "
-                             f"VALUES ({', '.join('?' * len(columns))})", values)
-        if autocommit:
-            conn.execute("COMMIT")
-    except Exception:
-        if autocommit and conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
+def _ext_insert(conn, columns, values, transaction=False):
+    sql = (f"INSERT INTO log ({', '.join(columns)}) "
+           f"VALUES ({', '.join('?' * len(columns))})")
+    if transaction and not conn.in_transaction:
+        conn.execute("BEGIN")
+        try:
+            c = conn.executemany(sql, values)
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+    else:
+        c = conn.executemany(sql, values)
     rowcount = c.rowcount
     if rowcount < 1:
         return []

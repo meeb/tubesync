@@ -66,41 +66,59 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
             for i in range(count)
         ]
 
-    def test_batch_insert_uses_single_transaction(self):
+    def test_archive_insert_uses_single_transaction(self):
         statements = []
         self.conn.set_trace_callback(statements.append)
-        self.db_mod._ext_insert(self.conn, self.columns, self._rows(1, 200))
+        self.db_mod._ext_insert(
+            self.conn, self.columns, self._rows(1, 200), True
+        )
         commits = [
-            sql for sql in statements if sql.strip().upper().startswith('COMMIT')
+            sql for sql in statements if sql.strip().upper() == 'COMMIT'
         ]
         self.assertEqual(len(commits), 1)
         self.assertFalse(self.conn.in_transaction)
         count = self.conn.execute('SELECT COUNT(*) FROM log').fetchone()[0]
         self.assertEqual(count, 200)
 
-    def test_failed_batch_rolls_back_all_rows(self):
+    def test_failed_archive_insert_rolls_back_all_rows(self):
         self.db_mod._ext_insert(self.conn, self.columns, self._rows(1, 1))
         ids = list(range(100, 150))
         ids[10] = 1
         with self.assertRaises(sqlite3.IntegrityError):
             self.db_mod._ext_insert(
-                self.conn, self.columns, self._rows(100, 50, ids=ids)
+                self.conn, self.columns, self._rows(100, 50, ids=ids), True
             )
         self.assertFalse(self.conn.in_transaction)
         rows = self.conn.execute('SELECT rowid FROM log').fetchall()
         self.assertEqual(rows, [(1,)])
 
-        self.db_mod._ext_insert(self.conn, self.columns, self._rows(200, 2))
+        self.db_mod._ext_insert(
+            self.conn, self.columns, self._rows(200, 2), True
+        )
         count = self.conn.execute('SELECT COUNT(*) FROM log').fetchone()[0]
         self.assertEqual(count, 3)
 
     def test_caller_transaction_is_left_open(self):
-        self.conn.execute('BEGIN IMMEDIATE')
-        self.db_mod._ext_insert(self.conn, self.columns, self._rows(1, 5))
+        self.conn.execute('BEGIN')
+        self.db_mod._ext_insert(
+            self.conn, self.columns, self._rows(1, 5), True
+        )
         self.assertTrue(self.conn.in_transaction)
         self.conn.execute('ROLLBACK')
         count = self.conn.execute('SELECT COUNT(*) FROM log').fetchone()[0]
         self.assertEqual(count, 0)
+
+    def test_live_insert_keeps_autocommit(self):
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        self.db_mod._ext_insert(self.conn, self.columns, self._rows(1, 200))
+        commits = [
+            sql for sql in statements if sql.strip().upper() == 'COMMIT'
+        ]
+        self.assertEqual(commits, [])
+        self.assertFalse(self.conn.in_transaction)
+        count = self.conn.execute('SELECT COUNT(*) FROM log').fetchone()[0]
+        self.assertEqual(count, 200)
 
 
 if __name__ == '__main__':
