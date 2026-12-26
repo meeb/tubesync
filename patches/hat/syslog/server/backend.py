@@ -176,19 +176,17 @@ class Backend(aio.Resource):
                    self._first_id, self._last_id)
         self._change_cbs.notify(entries)
 
-        if self._high_size <= 0:
+        if self._high_size <= 0 or self._cleaning:
             return
         if self._last_id - self._first_id + 1 <= self._high_size:
-            return
-        if self._cleaning:
             return
 
         self._cleaning = True
         self._async_group.spawn(self._run_cleanup)
 
     async def _run_cleanup(self):
+        mlog.debug("database cleanup starting...")
         try:
-            mlog.debug("database cleanup starting...")
             await self._db_cleanup()
         except Exception as e:
             mlog.error("database cleanup error: %s", e, exc_info=e)
@@ -196,8 +194,7 @@ class Backend(aio.Resource):
             self._cleaning = False
 
     async def _db_cleanup(self):
-        last_id = self._last_id
-        first_id = self._first_id
+        first_id, last_id = self._first_id, self._last_id
         target_first_id = last_id - self._low_size + 1
         if target_first_id > last_id:
             target_first_id = None

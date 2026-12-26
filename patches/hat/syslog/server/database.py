@@ -90,7 +90,8 @@ class Database(aio.Resource):
                    entry.msg.msg)
                   for entry in entries]
         entry_ids = await self._async_group.spawn(
-            self._executor, _ext_insert, self._conn, columns, values, True)
+            self._executor, _ext_insert, self._conn, columns, values,
+            transaction=True)
         mlog.debug("entries added to database (entry count: %s)",
                    len(entry_ids))
 
@@ -224,7 +225,14 @@ def _ext_delete(conn, first_id):
     return c.rowcount
 
 
-def _ext_insert(conn, columns, values, transaction=False):
+def _ext_insert(conn, columns, values, *, transaction=False):
+    """Insert rows and return inserted rowids
+
+    With ``transaction=True`` this call owns the transaction: it commits on
+    success and rolls back on error. A transaction that is already open is
+    left alone, and its commit/rollback stays with whoever opened it.
+
+    """
     sql = (f"INSERT INTO log ({', '.join(columns)}) "
            f"VALUES ({', '.join('?' * len(columns))})")
     if transaction and not conn.in_transaction:
