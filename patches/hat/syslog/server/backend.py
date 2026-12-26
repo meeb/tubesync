@@ -228,10 +228,13 @@ class Backend(aio.Resource):
             await archive.add_entries(entries)
             await archive.async_group.spawn(
                 archive._executor, _ext_commit, archive._conn)
-        except Exception as e:
-            mlog.warn("archiving database entries error: %s", e, exc_info=e)
+        except BaseException:
+            await aio.uncancellable(archive.async_close())
+            archive_path.unlink()
+            mlog.exception("archiving database entries error")
+            raise
 
-        finally:
+        else:
             await aio.uncancellable(archive.async_close())
 
 
@@ -240,7 +243,6 @@ def _ext_commit(conn):
 
 
 def _ext_set_autocommit(conn):
-    # conn.isolation_level = "IMMEDIATE"
     conn.autocommit = False
 
 
