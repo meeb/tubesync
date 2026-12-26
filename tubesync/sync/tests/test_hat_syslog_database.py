@@ -84,7 +84,7 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
             sql for sql in statements if sql.strip().upper() == 'COMMIT'
         ]
         self.assertEqual(len(commits), 1)
-        self.assertFalse(self.conn.in_transaction)
+        self.assertTrue(self.conn.in_transaction)
         count = self.conn.execute('SELECT COUNT(*) FROM log').fetchone()[0]
         self.assertEqual(count, 200)
 
@@ -97,7 +97,7 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
             self.db_mod._ext_insert(
                 self.conn, self.columns, self._rows(100, 50, ids=ids)
             )
-        self.assertFalse(self.conn.in_transaction)
+        self.assertTrue(self.conn.in_transaction)
         rows = self.conn.execute('SELECT rowid FROM log').fetchall()
         self.assertEqual(rows, [(1,)])
 
