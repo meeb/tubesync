@@ -10,22 +10,22 @@ from hat.syslog.server import common
 
 
 PATCH_DIR = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[3]
     / 'patches'
     / 'hat'
     / 'syslog'
     / 'server'
 )
-PATCH_PATH = PATCH_DIR / 'database.py'
 BACKEND_PATCH_PATH = PATCH_DIR / 'backend.py'
 
 
-def _load_patched_database():
+def _load_patched_backend():
     spec = importlib.util.spec_from_file_location(
-        'tubesync_hat_syslog_database_patch', PATCH_PATH
+        'tubesync_hat_syslog_backend_patch', BACKEND_PATCH_PATH
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.register_delay = 0.01
     return module
 
 
@@ -46,7 +46,8 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
     )
 
     def setUp(self):
-        self.db_mod = _load_patched_database()
+        from hat.syslog.server import database
+        self.db_mod = database
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(lambda: self.conn.close())
@@ -74,9 +75,11 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
     def test_archive_insert_uses_single_transaction(self):
         statements = []
         self.conn.set_trace_callback(statements.append)
-        self.db_mod._ext_insert(
-            self.conn, self.columns, self._rows(1, 200), True
-        )
+        self.conn.autocommit = False
+        with self.conn:
+            self.db_mod._ext_insert(
+                self.conn, self.columns, self._rows(1, 200)
+            )
         commits = [
             sql for sql in statements if sql.strip().upper() == 'COMMIT'
         ]
@@ -89,24 +92,26 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
         self.db_mod._ext_insert(self.conn, self.columns, self._rows(1, 1))
         ids = list(range(100, 150))
         ids[10] = 1
-        with self.assertRaises(sqlite3.IntegrityError):
+        self.conn.autocommit = False
+        with self.assertRaises(sqlite3.IntegrityError), self.conn:
             self.db_mod._ext_insert(
-                self.conn, self.columns, self._rows(100, 50, ids=ids), True
+                self.conn, self.columns, self._rows(100, 50, ids=ids)
             )
         self.assertFalse(self.conn.in_transaction)
         rows = self.conn.execute('SELECT rowid FROM log').fetchall()
         self.assertEqual(rows, [(1,)])
 
-        self.db_mod._ext_insert(
-            self.conn, self.columns, self._rows(200, 2), True
-        )
+        with self.conn:
+            self.db_mod._ext_insert(
+                self.conn, self.columns, self._rows(200, 2)
+            )
         count = self.conn.execute('SELECT COUNT(*) FROM log').fetchone()[0]
         self.assertEqual(count, 3)
 
     def test_caller_transaction_is_left_open(self):
         self.conn.execute('BEGIN')
         self.db_mod._ext_insert(
-            self.conn, self.columns, self._rows(1, 5), True
+            self.conn, self.columns, self._rows(1, 5)
         )
         self.assertTrue(self.conn.in_transaction)
         self.conn.execute('ROLLBACK')
@@ -126,20 +131,9 @@ class HatSyslogDatabasePatchTestCase(unittest.TestCase):
         self.assertEqual(count, 200)
 
 
-def _load_patched_backend(db_mod):
-    spec = importlib.util.spec_from_file_location(
-        'tubesync_hat_syslog_backend_patch', BACKEND_PATCH_PATH
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.database = db_mod
-    module.register_delay = 0.01
-    return module
-
-
 class HatSyslogBackendPatchTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.backend_mod = _load_patched_backend(_load_patched_database())
+        self.backend_mod = _load_patched_backend()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.backend = await self.backend_mod.create_backend(
