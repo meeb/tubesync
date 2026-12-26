@@ -234,6 +234,11 @@ LOGGING = {
             'level': 'DEBUG',
             'propagate': False,
         },
+        'hat.syslog.server': {
+            'handlers': ['syslog', 'stderr'],
+            'level': 'DEBUG',
+            'propagate': False,
+        },
         'huey': {
             'handlers': ['hat_syslog_worker_thread', 'stderr_worker_thread'],
             'level': 'DEBUG',
