@@ -1,20 +1,23 @@
 import json
 import logging
-import shutil
+
 from datetime import datetime
 from xml.etree import ElementTree
+
 from django.conf import settings
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
+
 from common.utils import mkdir_p
-from sync.models import Source, Media
-from sync.filtering import filter_media
 from sync.choices import (
     Val, Fallback, SourceResolution,
     YouTube_AudioCodec, YouTube_VideoCodec,
     YouTube_SourceType,
 )
+from sync.filtering import filter_media
+from sync.models import Source, Media
+from sync.utils import delete_file, write_text_file
 
 from .fixtures import all_test_metadata
 
@@ -328,14 +331,19 @@ class ImportExistingMediaTestCase(TestCase):
         # Saving media without metadata marks it as skipped
         Media.objects.filter(pk=self.media.pk).update(skip=False)
         mkdir_p(self.source.directory_path)
-        self.addCleanup(shutil.rmtree, self.source.directory_path)
+        self.addCleanup(self.source.directory_path.rmdir)
 
     def test_import_hdr10_media(self):
         video = self.source.directory_path / 'video [mediakey].mkv'
         video.touch()
+        self.addCleanup(video.unlink, missing_ok=True)
         info = dict(id='mediakey', dynamic_range='HDR10')
-        video.with_suffix('.info.json').write_text(json.dumps(info))
+        info_json_path = video.with_suffix('.info.json')
+        write_text_file(info_json_path, json.dumps(info))
+        self.addCleanup(info_json_path.unlink, missing_ok=True)
         call_command('import-existing-media')
         self.media.refresh_from_db()
         self.assertTrue(self.media.downloaded)
         self.assertTrue(self.media.downloaded_hdr)
+        self.assertIsNone(delete_file(info_json_path))
+        self.assertIsNone(delete_file(video))
