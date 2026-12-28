@@ -2,7 +2,7 @@ from pathlib import Path
 from django.conf import settings
 from django.test import TestCase, Client
 from .testutils import prevent_request_warnings
-from .utils import parse_database_connection_string, clean_filename
+from .utils import parse_database_connection_string, clean_filename, seconds_to_timestr
 from .errors import DatabaseConnectionError
 
 
@@ -157,3 +157,13 @@ class UtilsTestCase(TestCase):
         self.assertEqual(clean_filename('a  a'), 'a  a')
         self.assertEqual(clean_filename('a\t\t\ta'), 'a   a')
         self.assertEqual(clean_filename('a\t\t\ta\t\t\t'), 'a   a')
+
+    def test_seconds_to_timestr(self):
+        self.assertEqual(seconds_to_timestr(0), '00:00:00')
+        self.assertEqual(seconds_to_timestr(59), '00:00:59')
+        self.assertEqual(seconds_to_timestr(3661), '01:01:01')
+        self.assertEqual(seconds_to_timestr((24 * 3600) - 1), '23:59:59')
+        # Durations of a day or more keep all of their hours
+        self.assertEqual(seconds_to_timestr(24 * 3600), '24:00:00')
+        self.assertEqual(seconds_to_timestr((25 * 3600) + 61), '25:01:01')
+        self.assertEqual(seconds_to_timestr(100 * 3600), '100:00:00')
