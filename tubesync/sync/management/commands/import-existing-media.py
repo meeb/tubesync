@@ -78,7 +78,7 @@ class Command(BaseCommand):
                         dynamic_range = item.get_metadata_first_value('dynamic_range', arg_dict=json_dict) or ''
                         format = item.get_metadata_first_value('format', arg_dict=json_dict) or ''
                         if dynamic_range:
-                            item.downloaded_hdr = 'HDR' == dynamic_range.upper()
+                            item.downloaded_hdr = 'SDR' != dynamic_range.upper()
                         elif format:
                             item.downloaded_hdr = 'HDR' in format.upper()
                         item.downloaded_height = item.get_metadata_first_value('height', arg_dict=json_dict) or None
