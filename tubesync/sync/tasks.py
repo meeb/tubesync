@@ -1189,11 +1189,18 @@ def rename_media(media_id):
 
 @django_task(takes_context=True, priority=80, queue_name=Val(TaskQueue.FS))
 @atomic(durable=True)
-def save_media(context, media_id):
-    def schedule(context, media_id, next_try, msg):
+def save_media(context, media_id, *, attempt=1, task_ids=None):
+    def schedule(next_try, msg, *, context=context, media_id=media_id, task_ids=task_ids):
+        current_task_id = str(context.task_result.id)
         next_task = context.task_result.task
-        result = next_task.using(run_after=next_try).enqueue(media_id)
-        log.warning(f'{msg}: retrying (with task_id: %s): %s', result.id, media_id)
+        if task_ids is None:
+            task_ids = list()
+        result = next_task.using(run_after=next_try).enqueue(
+            media_id,
+            attempt=1 + attempt,
+            task_ids=[*task_ids, current_task_id],
+        )
+        log.debug(f'{msg}: retrying attempt=%d (with task_id: %s): %s', 1 + attempt, result.id, media_id)
         return result
 
     try:
@@ -1227,10 +1234,10 @@ def save_media(context, media_id):
             rle.delay = random.triangular(low=rle.delay, high=60*30, mode=60*10)
             msg = _('rate limit exceeded')
             next_try = timezone.now() + timedelta(seconds=rle.delay)
-            return schedule(context, media_id, next_try, msg).id
+            return schedule(next_try, msg).id
         except TaskLockedException:
             msg = _('another media operation task is in progress')
-            return schedule(context, media_id, next_try, msg).id
+            return schedule(next_try, msg).id
 
 
 @db_task(delay=60, priority=50, retries=6, retry_delay=3600, queue=Val(TaskQueue.LIMIT))
