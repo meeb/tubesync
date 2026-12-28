@@ -8,6 +8,7 @@ import os
 import pstats
 import string
 import time
+from django.core.exceptions import ImproperlyConfigured
 from django.core.paginator import Paginator
 from functools import partial
 from itertools import chain
@@ -167,6 +168,20 @@ def multi_key_sort(iterable, specs, /, use_reversed=False, *, item=False, attr=F
     if use_reversed:
         return list(reversed(result))
     return result
+
+
+def validate_oidc_settings(issuer, client_id, client_secret, /):
+    '''
+        Refuse to start with a configuration that looks protected but is not.
+    '''
+    if not any((issuer, client_id, client_secret)):
+        return
+    if not all((issuer, client_id, client_secret)):
+        raise ImproperlyConfigured(
+            'OpenID Connect requires an issuer, a client ID and a client secret'
+        )
+    if not issuer.startswith('https://'):
+        raise ImproperlyConfigured('The OpenID Connect issuer must use https://')
 
 
 def parse_database_connection_string(database_connection_string):

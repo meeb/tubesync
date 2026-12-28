@@ -20,6 +20,7 @@ psycopg = {extras = ["binary", "pool"], version = "*"}
 mysqlclient = "*"
 PySocks = "*"
 urllib3 = {extras = ["socks"], version = "*"}
+authlib = "*"
 requests = {extras = ["socks"], version = "*"}
 yt-dlp = {extras = ["default", "curl-cffi"], version = "*"}
 emoji = "*"

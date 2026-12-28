@@ -2,7 +2,17 @@ from django.conf import settings
 from django.urls import path
 from django.views.generic.base import RedirectView
 from django.http import HttpResponse
-from .views import error403, error404, error500, HealthCheckView, toggle_theme
+from .views import (
+    error403,
+    error404,
+    error500,
+    HealthCheckView,
+    oidc_callback,
+    oidc_login,
+    oidc_logout,
+    oidc_session,
+    toggle_theme,
+)
 
 
 app_name = 'common'
@@ -36,6 +46,22 @@ urlpatterns = [
     path('healthcheck',
         HealthCheckView.as_view(),
         name='healthcheck'),
+
+    path('oidc/login',
+        oidc_login,
+        name='oidc-login'),
+
+    path('oidc/callback',
+        oidc_callback,
+        name='oidc-callback'),
+
+    path('oidc/logout',
+        oidc_logout,
+        name='oidc-logout'),
+
+    path('oidc/session',
+        oidc_session,
+        name='oidc-session'),
 
     path('toggle-theme',
         toggle_theme,

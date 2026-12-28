@@ -187,6 +187,10 @@ You can enable basic HTTP authentication by setting the `HTTP_USER` and `HTTP_PA
 environment variables. See the [environment variables reference](https://github.com/meeb/tubesync/wiki/Environment-Variables#authentication)
 for details.
 
+You can also sign in with an OpenID Connect provider, such as Authelia, Authentik or
+Pocket ID. See the [OpenID Connect guide](https://github.com/meeb/tubesync/wiki/OpenID-Connect)
+for details.
+
 
 # Updating
 

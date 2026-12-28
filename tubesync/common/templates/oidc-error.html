@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+
+{% block headtitle %}Sign in{% endblock %}
+
+{% block navigation %}{% endblock %}
+
+{% block content %}
+<h1 class="title">Sign in</h1>
+<p class="mb-4">{{ message }}</p>
+<a class="button is-primary" href="{% url 'common:oidc-login' %}">
+  <span class="icon"><i class="fas fa-sign-in-alt"></i></span>
+  <span>Try again</span>
+</a>
+{% endblock %}
+
+{% block footer %}{% endblock %}

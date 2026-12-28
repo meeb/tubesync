@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+
+{% block headtitle %}Sign out{% endblock %}
+
+{% block navigation %}{% if request.oidc_signed_in %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block content %}
+{% if request.oidc_signed_in %}
+<h1 class="title">Sign out</h1>
+<p class="mb-4">
+  This only ends your TubeSync session. You stay signed in at your login provider.
+</p>
+<form method="post" action="{% url 'common:oidc-logout' %}">
+  {% csrf_token %}
+  <button class="button is-primary" type="submit">
+    <span class="icon"><i class="fas fa-sign-out-alt"></i></span>
+    <span>Sign out</span>
+  </button>
+</form>
+{% else %}
+<h1 class="title">You are signed out</h1>
+<a class="button is-primary" href="{% url 'common:oidc-login' %}">
+  <span class="icon"><i class="fas fa-sign-in-alt"></i></span>
+  <span>Sign in</span>
+</a>
+{% endif %}
+{% endblock %}
+
+{% block footer %}{% if request.oidc_signed_in %}{{ block.super }}{% endif %}{% endblock %}
