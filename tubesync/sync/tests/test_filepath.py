@@ -218,6 +218,18 @@ class FilepathTestCase(TestCase):
                     '720p-vp9-opus',
                 )
 
+    def test_media_filename_cleans_uploader_and_playlist_title(self):
+        slash_metadata = json.loads(metadata)
+        slash_metadata['uploader'] = 'AC/DC'
+        slash_metadata['playlist_title'] = 'Live 24/7'
+        slash_media = Media.objects.create(
+            key='slashkey',
+            source=self.source,
+            metadata=json.dumps(slash_metadata),
+        )
+        self.source.media_format = '{uploader}_{playlist_title}_{key}.{ext}'
+        self.assertEqual(slash_media.filename, 'ACDC_Live 247_slashkey.mkv')
+
     def test_source_slugname(self):
         cases = (
             ('Test_Name & Some+Thing!', 'test-name-and-someandthing'),
