@@ -320,16 +320,19 @@ installing and running WSGI-based Python web applications before attempting this
 3. Set up the environment with `pipenv install`
 4. Copy `tubesync/tubesync/local_settings.py.example` to
    `tubesync/tubesync/local_settings.py` and edit it as appropriate
-5. Run migrations with `./manage.py migrate`
-6. Collect static files with `./manage.py collectstatic`
-6. Set up your preferred WSGI server, such as `gunicorn` pointing it to the application
+5. From the repository root, run migrations with
+   `pipenv run python tubesync/manage.py migrate`
+6. Collect static files with `pipenv run python tubesync/manage.py collectstatic`
+7. Set up your preferred WSGI server, such as `gunicorn` pointing it to the application
    in `tubesync/tubesync/wsgi.py`
-7. Set up your proxy server such as `nginx` and forward it to the WSGI server
-8. Check the web interface is working
-9. Run `./manage.py process_tasks` as the background task worker to index and download
-   media. This is a non-detaching process that will write logs to the console. For long
-   term running you could use a terminal multiplexer such as `tmux`, or create
-   `systemd` unit to run it.
+8. Set up your proxy server such as `nginx` and forward it to the WSGI server
+9. Check the web interface is working
+10. Run background workers for indexing and downloading media. See the
+    [worker service definitions](config/root/etc/s6-overlay/s6-rc.d/) for the
+    commands and queue options. The `django-tasks-*` services use `db_worker`
+    and `run_huey`, and the `huey-*` services use `djangohuey` for individual
+    queues. Adapt the container's `/app/manage.py` path to
+    `pipenv run python tubesync/manage.py` and supervise the workers separately.
 
 
 # Tests
@@ -338,7 +341,7 @@ There is a moderately comprehensive test suite focusing on the custom media form
 matching logic and that the front-end interface works. You can run it via Django:
 
 ```bash
-$ ./manage.py test --verbosity=2
+$ pipenv run make test
 ```
 
 
