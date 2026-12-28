@@ -573,7 +573,7 @@ class Media(models.Model):
             'title_full': clean_filename(self.title),
             'key': self.key,
             'format': '-'.join(display_format['format']),
-            'playlist_title': self.playlist_title,
+            'playlist_title': clean_filename(self.playlist_title),
             'video_order': self.get_episode_str(True),
             'ext': self.source.extension,
             'resolution': display_format['resolution'],
@@ -583,7 +583,7 @@ class Media(models.Model):
             'acodec': display_format['acodec'],
             'fps': display_format['fps'],
             'hdr': display_format['hdr'],
-            'uploader': self.uploader,
+            'uploader': clean_filename(self.uploader),
         }
 
     @property
