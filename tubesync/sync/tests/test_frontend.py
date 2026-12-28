@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 from urllib.parse import urlsplit
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.template.defaultfilters import date
 from django.test import TestCase, Client, override_settings
 from django.utils import timezone
@@ -383,6 +384,19 @@ class FrontEndTestCase(TestCase):
         # Check the source details page now 404s
         response = c.get(f'/source/{source_uuid}')
         self.assertEqual(response.status_code, 404)
+
+    def test_source_sub_langs(self):
+        field = Source._meta.get_field('sub_langs')
+        accepted = (
+            'en', 'en,fr', 'all,-fr,-live_chat', 'zh-Hans',
+            'es-419', 'es-419,en', 'en,es-419', '-es-419,all',
+        )
+        for sub_langs in accepted:
+            with self.subTest(sub_langs=sub_langs):
+                self.assertEqual(field.clean(sub_langs, None), sub_langs)
+        for sub_langs in ('', ',', '!', '/en'):
+            with self.subTest(sub_langs=sub_langs), self.assertRaises(ValidationError):
+                field.clean(sub_langs, None)
 
     def test_media(self):
         # Media overview page

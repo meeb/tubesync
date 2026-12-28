@@ -321,7 +321,7 @@ class Source(db.models.Model):
         help_text=_('List of subtitles langs to download, comma-separated. Example: en,fr or all,-fr,-live_chat'),
         validators=[
             RegexValidator(
-                regex=r"^(\-?[\_\.a-zA-Z-]+(,|$))+",
+                regex=r"^(\-?[\_\.a-zA-Z0-9-]+(,|$))+",
                 message=_('Subtitle langs must be a comma-separated list of langs. example: en,fr or all,-fr,-live_chat'),
             ),
         ],
