@@ -16,15 +16,15 @@ from sync.choices import (
     Val, Fallback, SourceResolution,
     YouTube_AudioCodec, YouTube_VideoCodec,
     YouTube_SourceType,
-)
+)  # fmt: skip
 
 from .fixtures import all_test_metadata
 
 # temporary for compatibility with old testing code
 metadata = all_test_metadata['boring']
 
-class FilepathTestCase(TestCase):
 
+class FilepathTestCase(TestCase):
     def setUp(self):
         # Disable general logging for test case
         logging.disable(logging.CRITICAL)
@@ -43,7 +43,7 @@ class FilepathTestCase(TestCase):
             source_acodec=Val(YouTube_AudioCodec.OPUS),
             prefer_60fps=False,
             prefer_hdr=False,
-            fallback=Val(Fallback.FAIL)
+            fallback=Val(Fallback.FAIL),
         )
         # Add some test media
         self.media = Media.objects.create(
@@ -66,6 +66,7 @@ class FilepathTestCase(TestCase):
         # Invalid, not a string
         self.source.media_format = 1
         self.assertEqual(self.source.get_example_media_format(), '')
+        # fmt: off
         # Check all expected keys validate
         self.source.media_format = 'test-{yyyymmdd}'
         self.assertEqual(self.source.get_example_media_format(),
@@ -130,6 +131,7 @@ class FilepathTestCase(TestCase):
         self.source.media_format = 'test-{hdr}'
         self.assertEqual(self.source.get_example_media_format(),
                          'test-hdr')
+        # fmt: on
 
     def test_documented_media_format_variables(self):
         # The "Available media name variables" table shown on the source
@@ -144,18 +146,23 @@ class FilepathTestCase(TestCase):
         for name in documented:
             with self.subTest(name=name):
                 self.source.media_format = f'test-{{{name}}}'
-                self.assertEqual(self.source.get_example_media_format(),
-                                 f'test-{example_dict[name]}')
+                self.assertEqual(
+                    self.source.get_example_media_format(), f'test-{example_dict[name]}'
+                )
 
     def test_media_filename(self):
         # Check child directories work
         self.source.media_format = '{yyyy}/{key}.{ext}'
-        self.assertEqual(self.media.directory_path,
-                         self.source.directory_path / '2017')
+        self.assertEqual(
+            self.media.directory_path,
+            self.source.directory_path / '2017',
+        )
         self.assertEqual(self.media.filename, '2017/mediakey.mkv')
         self.source.media_format = '{yyyy}/{yyyy_mm_dd}/{key}.{ext}'
-        self.assertEqual(self.media.directory_path,
-                         self.source.directory_path / '2017/2017-09-11')
+        self.assertEqual(
+            self.media.directory_path,
+            self.source.directory_path / '2017/2017-09-11',
+        )
         self.assertEqual(self.media.filename, '2017/2017-09-11/mediakey.mkv')
         # Check media specific media format keys work
         test_media = Media.objects.create(
@@ -172,15 +179,18 @@ class FilepathTestCase(TestCase):
             downloaded_container='mkv',
             downloaded_fps=30,
             downloaded_hdr=True,
-            downloaded_filesize=12345
+            downloaded_filesize=12345,
         )
         # Bypass media-file-exists on-save signal
         test_media.downloaded = True
-        self.source.media_format = ('{title}_{key}_{resolution}-{height}x{width}-'
-                                    '{acodec}-{vcodec}-{fps}fps-{hdr}.{ext}')
-        self.assertEqual(test_media.filename,
-                         ('no-fancy-stuff-title_test_720p-720x1280-opus'
-                          '-vp9-30fps-hdr.mkv'))
+        self.source.media_format = (
+            '{title}_{key}_{resolution}-{height}x{width}-'
+            '{acodec}-{vcodec}-{fps}fps-{hdr}.{ext}'
+        )
+        self.assertEqual(
+            test_media.filename,
+            'no-fancy-stuff-title_test_720p-720x1280-opus-vp9-30fps-hdr.mkv',
+        )
 
     def test_media_filename_without_downloaded_fps(self):
         downloaded_media = Media.objects.create(
@@ -241,7 +251,7 @@ class FilepathTestCase(TestCase):
         response = json.dumps({'subscriptions': [
             {'snippet': {'title': name, 'resourceId': {'channelId': f'UC{n}'}}}
             for n, name in enumerate(names)
-        ]}).encode()
+        ]}).encode()  # fmt: skip
         with patch('urllib.request.urlopen', return_value=BytesIO(response)):
             call_command(
                 'youtube-add-subscriptions',
@@ -249,7 +259,7 @@ class FilepathTestCase(TestCase):
                 stdout=StringIO(),
                 stderr=StringIO(),
             )
-        directories = Source.objects.filter(name__in=names).values_list('directory', flat=True)
+        directories = Source.objects.filter(name__in=names).values_list('directory', flat=True)  # fmt: skip
         self.assertCountEqual(directories, ('первый-канал', 'второй-канал'))
 
     def test_add_subscriptions_deduplicates_names_and_directories(self):
@@ -263,7 +273,7 @@ class FilepathTestCase(TestCase):
         response = json.dumps({'subscriptions': [
             {'snippet': {'title': title, 'resourceId': {'channelId': f'UCsub{n}'}}}
             for n, title in enumerate(titles)
-        ]}).encode()
+        ]}).encode()  # fmt: skip
         with patch('urllib.request.urlopen', return_value=BytesIO(response)):
             call_command(
                 'youtube-add-subscriptions',
