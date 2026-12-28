@@ -1245,7 +1245,7 @@ def upgrade_media(media_id):
             raise CancelExecution(_('media not downloaded'))
         format_str = media.get_format_str()
         downloaded_dict = media.get_display_format(format_str)
-        downloaded_height = downloaded_dict.get('height')
+        downloaded_height = int(downloaded_dict.get('height') or 0)
         if not downloaded_height:
             if media.source.is_audio:
                 raise CancelExecution(_('upgrading audio is unsupported'), retry=False)
@@ -1253,7 +1253,7 @@ def upgrade_media(media_id):
         media.downloaded = False
         new_dict = media.get_display_format(format_str)
         media.downloaded = True
-        format_height = new_dict.get('height')
+        format_height = int(new_dict.get('height') or 0)
         if not format_height or format_height <= downloaded_height:
             raise CancelExecution(_('downloaded media is better'))
         download_media_file.call_local(str(media.pk), override=True)
