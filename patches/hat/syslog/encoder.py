@@ -6,6 +6,7 @@ import re
 from hat import json
 
 from hat.syslog import common
+from hat.syslog import older_formats
 
 
 def msg_to_str(msg: common.Msg) -> str:
@@ -48,6 +49,13 @@ def msg_to_str(msg: common.Msg) -> str:
 
 
 def msg_from_str(msg_str: str) -> common.Msg:
+    try:
+        return _msg_from_rfc5424_str(msg_str)
+    except ValueError:
+        return older_formats.msg_from_rfc3164_str(msg_str)
+
+
+def _msg_from_rfc5424_str(msg_str: str) -> common.Msg:
     """Parse message string formatted according to RFC 5424"""
     parts = msg_str.split(' ', 6)
     if len(parts) != 7:
