@@ -5,9 +5,9 @@ import math
 import os
 import queue
 import random
-import socket
 import threading
 import time
+import weakref
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -15,16 +15,14 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from ._logger import logger
 
 try:
-    from hat.drivers import net
     from hat.syslog import common
     from hat.syslog.handler import (
         SyslogHandler as hat_syslog_handler_SyslogHandler,
         _Conf,
+        _Connection,
         _create_conf,
         _create_dropped_msg,
         _create_msg,
-        _encode_msg,
-        _handlers as _hat_syslog_handlers,
     )
 except ImportError:
     handler = None
@@ -59,12 +57,11 @@ if not handler:
             self.socket_timeout = socket_timeout
             self.close_timeout = close_timeout
             self.max_msg_size = max_msg_size
-            args = ()
             kwargs = {
                 'address': std_default_handler.address,
                 'facility': std_default_handler.facility,
             }
-            super().__init__(*args, **kwargs)
+            super().__init__(**kwargs)
 
     handler = MockSyslogHandler
     default_handler = handler('udp://127.0.0.1:6514', 1024, 5)
@@ -104,33 +101,14 @@ else:
         initialized: tuple[float, int] | None = None
         previous_start: tuple[float, int] | None = None
 
-    def _create_socket(conf: _Conf) -> socket.socket:
-        """Establishes a TCP, UDP, TLS, or Unix domain socket connection."""
-        addr = conf.addr.addr
-        if isinstance(addr, net.TcpAddress):
-            s = socket.create_connection(addr, timeout=conf.socket_timeout)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-        elif isinstance(addr, net.UdpAddress):
-            addrinfos = socket.getaddrinfo(
-                addr.host, addr.port, type=socket.SOCK_DGRAM
-            )
-            family, sock_type, proto, _, sockaddr = addrinfos[0]
-            s = socket.socket(family, sock_type, proto)
-            s.settimeout(conf.socket_timeout)
-            s.connect(sockaddr)
-        elif isinstance(addr, net.UnixAddress):
-            sock_type = (
-                socket.SOCK_STREAM if conf.addr.stream else socket.SOCK_DGRAM
-            )
-            s = socket.socket(socket.AF_UNIX, sock_type)
-            s.settimeout(conf.socket_timeout)
-            s.connect(str(addr))
-        else:
-            raise TypeError(f'Unsupported address type: {type(addr)!r}')
+    _active_handlers: weakref.WeakSet['SyslogHandler'] = weakref.WeakSet()
 
-        if conf.ssl_ctx is not None:
-            s = conf.ssl_ctx.wrap_socket(s)
-        return s
+    if hasattr(os, 'register_at_fork'):
+        def _after_fork_in_child():
+            for active_handler in list(_active_handlers):
+                active_handler._reset_after_fork()
+
+        os.register_at_fork(after_in_child=_after_fork_in_child)
 
     def _get_exponential_delay(remaining, total, base_delay):
         """
@@ -158,7 +136,7 @@ else:
         if reconnect is not None:
             reconnect.budget = min(reconnect.cap, 1 + reconnect.budget)
 
-    def _logging_handler_thread(state, shutdown=None, logger=logger):
+    def _logging_handler_thread(state: _WorkerState, shutdown=None, logger=logger):
         """
         Worker thread that drains messages and guarantees strict transport-level delivery
         by checking stateless item origins packed inside RetryItem containers.
@@ -194,14 +172,14 @@ else:
                 continue
 
             # connect to the endpoint
-            s = None
+            conn = None
             try:
-                s = _create_socket(state.conf)
+                conn = _Connection(state.conf)
             # ruff: ignore[BLE001]
             except Exception:
-                if s is not None:
+                if conn is not None:
                     with contextlib.suppress(Exception):
-                        s.close()
+                        conn.close()
                 if 0 > reconnect.snapshot:
                     reconnect.snapshot = max(10, reconnect.budget)
                 reconnect.budget -= reconnect.failure
@@ -247,7 +225,6 @@ else:
                 drop_payload = None
                 item = None
                 msg = None
-                msg_bytes = None
 
                 while True:
                     # Harvest and process dropped counts
@@ -291,12 +268,7 @@ else:
                     try:
                         # Peek at the oldest message without popping it yet
                         item = retry_queue[0]
-                        msg_bytes = _encode_msg(item.msg, state.conf.max_msg_size)
-
-                        if not state.conf.addr.stream:
-                            s.send(msg_bytes)
-                        else:
-                            s.sendall(f'{len(msg_bytes)} '.encode() + msg_bytes)
+                        conn.send(item.msg)
                     except (TypeError, ValueError):
                         # Message structure failure: Drop item immediately and preserve connection state
                         logger.exception('Dropping un-convertible poison-pill log message')
@@ -319,11 +291,10 @@ else:
                     finally:
                         # Clear references to optimize memory tracking
                         item = None
-                        msg_bytes = None
             finally:
                 # close the connection to avoid leaking it
                 with contextlib.suppress(Exception):
-                    s.close()
+                    conn.close()
 
         # --- DRAIN QUEUE AND SHUTDOWN ---
         # The budget hit 0 (nothing is listening). We must drain everything cleanly
@@ -348,17 +319,7 @@ else:
 
     class SyslogHandler(hat_syslog_handler_SyslogHandler):
         """
-        A process-safe wrapper for hat.syslog.handler.SyslogHandler.
-
-        Bypasses immutable NamedTuple state constraints on fork boundaries,
-        avoids thread-lock corruption from os.fork(), and short-circuits
-        the time-blocking flush/close loops during a Huey graceful shutdown.
-
         A process-safe wrapper subclass for hat.syslog.handler.SyslogHandler.
-
-        Bypasses immutable state limitations on fork boundaries, handles thread-lock
-        corruption resulting from os.fork(), and avoids blocking task-execution loops
-        during a graceful worker process shutdown.
         """
         def __init__(
             self,
@@ -372,22 +333,7 @@ else:
             *args,
             **kwargs,
         ):
-            """Initializes the wrapper and neutralizes conflicting parent process states."""
-            super().__init__(
-                addr=addr,
-                queue_size=queue_size,
-                reconnect_delay=reconnect_delay,
-                socket_timeout=socket_timeout,
-                close_timeout=close_timeout,
-                max_msg_size=max_msg_size,
-                *args,
-                **kwargs,
-            )
-
-            # Shut down v0.8.0 parent thread and remove self from parent fork-tracking WeakSet
-            if getattr(self, '_syslog_thread', None) is not None:
-                self._syslog_thread.close()
-            _hat_syslog_handlers.discard(self)
+            super(hat_syslog_handler_SyslogHandler, self).__init__(*args, **kwargs)
 
             self._MAX_DROPPED_COUNT = 1_000_000
             conf = _create_conf(
@@ -412,10 +358,9 @@ else:
             )
 
             self.__thread = None
-            self._initial_pid = os.getpid()
-            self._after_fork_lock = threading.Lock()
             self._closing = threading.Event()
             self._logger = logger
+            self._syslog_conf = conf
 
             # Save the original arguments
             self.addr = addr
@@ -424,6 +369,26 @@ else:
             self.socket_timeout = socket_timeout
             self.close_timeout = close_timeout
             self.max_msg_size = max_msg_size
+
+            _active_handlers.add(self)
+
+        def _reset_after_fork(self):
+            """Resets thread-bound primitives when os.register_at_fork fires in a child."""
+            if self._closing.is_set() or self.__state.closed.is_set():
+                return
+
+            state = self.__state
+            self.__state = _WorkerState(
+                url=state.url,
+                conf=state.conf,
+                queue=queue.Queue(maxsize=state.queue_size),
+                queue_size=state.queue_size,
+                reconnect_delay=state.reconnect_delay,
+                cv=threading.Condition(),
+                closed=threading.Event(),
+                dropped=list((0,)),
+            )
+            self.__thread = None
 
         def _alive_thread(self):
             """Thread-safe validator confirming background worker availability."""
@@ -437,45 +402,8 @@ else:
                     return True
             return False
 
-        def _after_fork(self, current_pid=None):
-            """
-            Intercepts the Unix process boundary skew. If a fork is identified,
-            it cleans old references and initializes fresh process-isolated primitives.
-            """
-
-            # Detect if we crossed the Unix fork boundary into Huey's process worker.
-            if current_pid is None:
-                current_pid = os.getpid()
-
-            if current_pid == self._initial_pid:
-                # Return early when we have not forked.
-                return
-
-            with self._after_fork_lock:
-                # Return early if we locked too late.
-                if current_pid == self._initial_pid:
-                    return
-
-                self._initial_pid = current_pid
-
-                state = self.__state
-                new_state = _WorkerState(
-                    url=state.url,
-                    conf=state.conf,
-                    queue=queue.Queue(maxsize=state.queue_size),
-                    queue_size=state.queue_size,
-                    reconnect_delay=state.reconnect_delay,
-                    cv=threading.Condition(),
-                    closed=threading.Event(),
-                    dropped=list((0,)),
-                )
-                self.__state = new_state
-                self.__thread = None
-
         def _create_thread(self):
             """Aligns process states and builds a clean worker thread context."""
-
-            self._after_fork()
 
             if self._closing.is_set() or self.__state.closed.is_set() or self._alive_thread():
                 return
@@ -490,6 +418,7 @@ else:
                 def shutdown_cb():
                     cb_closing.set()
                     cb_closed.set()
+                    _active_handlers.discard(self)
                     cb_handler_close()
 
                 self.__thread = threading.Thread(
@@ -592,6 +521,7 @@ else:
 
             # Immediately trip the closed flag to end the networking thread
             self.__state.closed.set()
+            _active_handlers.discard(self)
 
             # =====================================================================
             # DYNAMIC GRANDPARENT BYPASS VIA MRO
