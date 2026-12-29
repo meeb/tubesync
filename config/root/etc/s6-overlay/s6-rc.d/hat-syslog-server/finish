@@ -39,6 +39,9 @@ if ! [[ "${ROW_COUNT:-0}" -gt "${DB_HIGH_SIZE}" ]]; then
     exit 0
 fi
 
+# Checkpoint and remove WAL sidecar before read-only attach and archive move.
+s6-setuidgid app sqlite3 "${DATABASE}" 'PRAGMA journal_mode = DELETE;'
+
 # Allocate an anchor file on the same filesystem to isolate modification times.
 ANCHOR="$(s6-setuidgid app mktemp "${DEST_DIR}/anchor.XXXXXX")"
 CLEANUP_TARGETS+=("${ANCHOR}")

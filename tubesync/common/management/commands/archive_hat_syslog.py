@@ -34,7 +34,7 @@ class Command(BaseCommand):
                 parent_path = arg_path.parent
                 try:
                     parent_path = parent_path.resolve(strict=True)
-                except (FileNotFoundError, OSError) as e: 
+                except (FileNotFoundError, OSError) as e:
                     if not parent_path.is_dir():
                         raise ValueError(f'not a directory: {parent_path!s}') from e
                 arg_path.mkdir()
@@ -160,7 +160,7 @@ class Command(BaseCommand):
 
         # Dynamically discover the active logging table name from the attached schema
         cursor.execute(
-            "SELECT name, sql FROM old.sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%';"
+            "SELECT name, sql FROM old.sqlite_schema WHERE type = 'table' AND name != 'meta' AND name NOT LIKE 'sqlite_%';"
         )
         table_info = cursor.fetchone()
         if table_info is None:
@@ -173,7 +173,7 @@ class Command(BaseCommand):
         results['create_schema_sql'] = str(create_schema_sql)
 
         # Discover and save all associated indexes for deferred execution AFTER insertion
-        cursor.execute(f"SELECT sql FROM old.sqlite_schema WHERE type='index' AND tbl_name='{table_name}' AND sql IS NOT NULL;")
+        cursor.execute(f"SELECT sql FROM old.sqlite_schema WHERE type = 'index' AND tbl_name = '{table_name}' AND sql IS NOT NULL;")
         results['index_sqls'] = tuple(row[0] for row in cursor.fetchall())
 
         # Gather the rest of the column names cleanly, filtering out rowid metadata structures
@@ -196,7 +196,7 @@ class Command(BaseCommand):
         results['max_rowid'] = int(boundary_res[1])
 
         return OldDBData(**results)
-        
+
     def _handle_stopped(self, source_path: Path, target_path: Path, temp_dir: str, row_limit: int, run_vacuum: bool) -> None:
         """Legacy configuration pathway optimized for an explicitly stopped service context."""
         keep_target_path = False
