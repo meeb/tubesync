@@ -306,7 +306,7 @@ def media_post_delete(sender, instance, **kwargs):
                 log.info(f'Deleting file for: {instance} path: {other_path!s}')
                 delete_file(other_path)
         # subtitles include language code
-        subtitle_files = video_path.parent.glob(f'{glob_quote(video_path.with_suffix("").name)}*.vtt')
+        subtitle_files = video_path.parent.glob(f'{glob_quote(video_path.with_suffix("").name)}.*vtt')
         for file in subtitle_files:
             log.info(f'Deleting file for: {instance} path: {file}')
             delete_file(file)
@@ -346,7 +346,7 @@ def media_post_delete(sender, instance, **kwargs):
                 except OSError:
                     pass
         # Get all files that start with the bare file path
-        all_related_files = video_path.parent.glob(f'{glob_quote(video_path.with_suffix("").name)}*')
+        all_related_files = video_path.parent.glob(f'{glob_quote(video_path.with_suffix("").name)}.*')
         for file in all_related_files:
             log.info(f'Deleting file for: {instance} path: {file}')
             delete_file(file)

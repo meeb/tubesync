@@ -347,3 +347,61 @@ class ImportExistingMediaTestCase(TestCase):
         self.assertTrue(self.media.downloaded_hdr)
         self.assertIsNone(delete_file(info_json_path))
         self.assertIsNone(delete_file(video))
+
+
+class OtherMediaFilesTestCase(TestCase):
+
+    def setUp(self):
+        # Disable general logging for test case
+        logging.disable(logging.CRITICAL)
+        self.source = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL),
+            key='fileskey',
+            name='filesname',
+            directory='filesdirectory',
+            media_format='{title_full}.{ext}',
+            delete_files_on_disk=True,
+        )
+        self.media = Media.objects.create(key='mediakey', source=self.source)
+        mkdir_p(self.source.directory_path)
+        self.addCleanup(self.source.directory_path.rmdir)
+
+    def create_files(self, *names):
+        for name in names:
+            path = self.source.directory_path / name
+            path.touch()
+            self.addCleanup(path.unlink, missing_ok=True)
+
+    def set_downloaded(self, filename):
+        media_file = str(self.source.type_directory_path / filename)
+        Media.objects.filter(pk=self.media.pk).update(
+            title='Intro', downloaded=True, media_file=media_file,
+        )
+        self.media.refresh_from_db()
+
+    def file_names(self):
+        return sorted(path.name for path in self.source.directory_path.iterdir())
+
+    def test_rename_keeps_files_of_media_with_longer_name(self):
+        self.create_files(
+            'Part 1.mkv', 'Part 1.en.vtt', 'Part 1-poster.jpg', 'Part 10.mkv',
+        )
+        renamed = ('Intro.mkv', 'Intro.en.vtt', 'Intro-poster.jpg')
+        for name in (*renamed, 'Intro0.mkv'):
+            self.addCleanup((self.source.directory_path / name).unlink, missing_ok=True)
+        self.set_downloaded('Part 1.mkv')
+        self.media.rename_files()
+        self.assertEqual(self.file_names(), sorted((*renamed, 'Part 10.mkv')))
+
+    def test_delete_keeps_files_of_media_with_longer_name(self):
+        trickplay = self.source.directory_path / 'Part 1.trickplay'
+        trickplay.mkdir()
+        self.create_files(
+            'Part 1.mkv', 'Part 1.nfo', 'Part 1.info.json', 'Part 1.jpg',
+            'Part 1.en.vtt', 'Part 1.vtt', 'Part 1-poster.jpg',
+            'Part 1-poster.webp', 'Part 1.trickplay/0.jpg',
+            'Part 10.mkv', 'Part 10.en.vtt',
+        )
+        self.set_downloaded('Part 1.mkv')
+        self.media.delete()
+        self.assertEqual(self.file_names(), ['Part 10.en.vtt', 'Part 10.mkv'])

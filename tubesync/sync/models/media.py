@@ -1160,7 +1160,10 @@ class Media(models.Model):
                 # collect the list of files to move
                 # this should not include the video we just moved
                 (old_prefix_path, old_stem) = directory_and_stem(old_video_path)
-                other_paths = list(old_prefix_path.glob(glob_quote(old_stem) + '*'))
+                other_paths = [
+                    *old_prefix_path.glob(glob_quote(old_stem) + '.*'),
+                    *old_prefix_path.glob(glob_quote(old_stem) + '-poster.*'),
+                ]
                 log.info(f'Collected {len(other_paths)} other paths for: {self!s}')
 
                 # adopt orphaned files, if possible
