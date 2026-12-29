@@ -100,11 +100,11 @@ def msg_from_rfc3164_str(msg_str: str) -> common.Msg:
     return common.Msg(
         facility=common.Facility(prival // 8),
         severity=common.Severity(prival % 8),
-        version=None,
+        version=1,
         timestamp=dt.timestamp(),
         hostname=KNOWN_HOSTNAME,
         app_name=m['app_name'],
-        procid=m.get('procid', None),
+        procid=procid,
         msgid=None,
         data=None,
         msg=m['msg']
