@@ -11,6 +11,7 @@ from django.views.generic.detail import SingleObjectMixin
 from django.urls import reverse_lazy
 from django.db.models import F
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django_huey import DJANGO_HUEY, get_queue
 
@@ -51,7 +52,9 @@ class TasksView(ListView):
 
     def dispatch(self, request, *args, **kwargs):
         message_key = request.GET.get('message', '')
-        self.message = self.messages.get(message_key, '')
+        # The filter message is only used with a source, below.
+        if 'filter' != message_key:
+            self.message = self.messages.get(message_key, '')
         filter_by = request.GET.get('filter', '')
         if filter_by:
             try:
@@ -60,9 +63,8 @@ class TasksView(ListView):
                 self.filter_source = None
             else:
                 if not message_key or 'filter' == message_key:
-                    message = self.messages.get('filter', '')
-                    self.message = message.format(
-                        name=self.filter_source.name
+                    self.message = format_html(
+                        self.messages['filter'], name=self.filter_source.name
                     )
 
         if message_key in ('revoked', 'scheduled'):
@@ -273,8 +275,9 @@ class CompletedTasksView(ListView):
         data['message'] = ''
         data['source'] = self.filter_source
         if self.filter_source:
-            message = str(self.messages.get('filter', ''))
-            data['message'] = message.format(name=self.filter_source.name)
+            data['message'] = format_html(
+                self.messages['filter'], name=self.filter_source.name
+            )
         return data
 
 
