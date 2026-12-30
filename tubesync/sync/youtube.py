@@ -11,18 +11,19 @@ import os
 from common.errors import FormatUnavailableError
 from common.logger import log
 from common.utils import mkdir_p
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit, parse_qs
 
 from django.conf import settings
+from huey.contrib.djhuey import HUEY
 from .choices import Val, FileExtension
 from .hooks import postprocessor_hook, progress_hook
 import yt_dlp
 import yt_dlp.patch.check_thumbnails
-#import yt_dlp.patch.fatal_http_errors
+from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import remove_end, shell_quote, OUTTMPL_TYPES
 
 
@@ -40,6 +41,52 @@ if _youtubedl_tempdir:
     _paths = _defaults.get('paths', {})
     _paths.update({ 'temp': _youtubedl_tempdir, })
     _defaults['paths'] = _paths
+
+
+def _record_429(response, request):
+    if 429 != getattr(response, 'status', None):
+        return
+
+    with suppress(Exception):
+        HUEY.storage.incr('yt_dlp_429')
+
+    # Drop query strings/fragments so signed URLs or tokens aren't logged.
+    parts = urlsplit(getattr(response, 'url', None) or request.url)
+    host = parts.hostname or ''
+    if host and parts.port:
+        host += f':{parts.port}'
+    safe_url = f'{parts.scheme}://{host}{parts.path}'
+
+    retry_after = response.headers.get('Retry-After')
+    log.error(
+        f'[yt-dlp HTTP 429] url={safe_url} retry-after={retry_after}'
+    )
+
+
+def _run_with_429_recording(method, *args, **kwargs):
+    ydl = getattr(method, '__self__', None)
+    director = getattr(ydl, '_request_director', None)
+    if director is None:
+        raise TypeError('method must be bound to a yt-dlp YoutubeDL instance')
+
+    original_send = director.send
+
+    def recording_send(request):
+        try:
+            response = original_send(request)
+        except HTTPError as exc:
+            _record_429(exc.response, request)
+            raise
+        else:
+            # Also cover a handler that returns a 429 response instead of raising.
+            _record_429(response, request)
+            return response
+
+    director.send = recording_send
+    try:
+        return method(*args, **kwargs)
+    finally:
+        director.send = original_send
 
 
 class YouTubeError(yt_dlp.utils.DownloadError):
@@ -75,7 +122,7 @@ def get_channel_id(url):
 
     with yt_dlp.YoutubeDL(opts) as y:
         try:
-            response = y.extract_info(url, download=False)
+            response = _run_with_429_recording(y.extract_info, url, download=False)
         except yt_dlp.utils.DownloadError as e:
             raise YouTubeError(f'Failed to extract channel ID for "{url}": {e}') from e
         else:
@@ -159,7 +206,7 @@ def get_image_info(url):
 
     with yt_dlp.YoutubeDL(opts) as y:
         try:
-            response = y.extract_info(url, download=False)
+            response = _run_with_429_recording(y.extract_info, url, download=False)
         except yt_dlp.utils.DownloadError as e:
             raise YouTubeError(f'Failed to extract info for "{url}": {e}') from e
         else:
@@ -313,13 +360,13 @@ def get_media_info(url, /, *, days=None, info_json=None):
     response = {}
     with yt_dlp.YoutubeDL(opts) as y:
         try:
-            response = y.extract_info(url, download=False)
+            response = _run_with_429_recording(y.extract_info, url, download=False)
         except yt_dlp.utils.DownloadError as e:
             if _age_restricted(msg=e.msg) and _age_restricted_cookies_file():
                 # try again with the age restricted cookies
                 with _age_restricted_opts(opts) as age_opts, yt_dlp.YoutubeDL(age_opts) as yy:
                     try:
-                        response = yy.extract_info(url, download=False)
+                        response = _run_with_429_recording(yy.extract_info, url, download=False)
                     except yt_dlp.utils.DownloadError as ee:
                         raise YouTubeError(f'Failed (again) to extract_info for "{url}": {ee}') from ee
             elif not _subscriber_only(msg=e.msg):
@@ -329,7 +376,7 @@ def get_media_info(url, /, *, days=None, info_json=None):
                 opts.update({'ignore_no_formats_error': True,})
                 with yt_dlp.YoutubeDL(opts) as yy:
                     try:
-                        response = yy.extract_info(url, download=False)
+                        response = _run_with_429_recording(yy.extract_info, url, download=False)
                     except yt_dlp.utils.DownloadError as ee:
                         raise YouTubeError(f'Failed (again) to extract_info for "{url}": {ee}') from ee
                     # validate the response is what we expected
@@ -533,14 +580,14 @@ def download_media(
 
     with yt_dlp.YoutubeDL(opts) as y:
         try:
-            return y.download([url])
+            return _run_with_429_recording(y.download, [url])
         except yt_dlp.utils.DownloadError as e:
             if not (_age_restricted(msg=e.msg) and _age_restricted_cookies_file()):
                 raise _download_error(e) from e
             # try again with the age restricted cookies
             with _age_restricted_opts(opts) as age_opts, yt_dlp.YoutubeDL(age_opts) as yy:
                 try:
-                    return yy.download([url])
+                    return _run_with_429_recording(yy.download, [url])
                 except yt_dlp.utils.DownloadError as ee:
                     raise _download_error(ee) from ee
     return False
