@@ -50,6 +50,15 @@ class YouTubeError(yt_dlp.utils.DownloadError):
     pass
 
 
+def escape_template(value):
+    '''
+        Escapes a string so that yt-dlp treats all of it as literal text when it
+        is used in an output template. This includes `exec` commands, where the
+        escaping must be applied after any shell quoting.
+    '''
+    return str(value).replace('%', '%%')
+
+
 def get_yt_opts():
     opts = deepcopy(_defaults)
     opts.update(dict(logger=log))
@@ -429,7 +438,8 @@ def download_media(
         except FileNotFoundError:
             # This is very likely the common case
             final_path = Path(output_file).resolve(strict=False)
-        expected_file = shell_quote(str(final_path))
+        # The command is expanded as an output template before the shell runs it.
+        expected_file = escape_template(shell_quote(str(final_path)))
         cmds = pp_opts.exec_cmd.get('after_move', list())
         cmds.append(
             f'test -f {expected_file} || '
@@ -445,7 +455,7 @@ def download_media(
         'format': media_format,
         'final_ext': extension,
         'merge_output_format': extension,
-        'outtmpl': os.path.basename(output_file),
+        'outtmpl': escape_template(os.path.basename(output_file)),
         'remuxvideo': pp_opts.remuxvideo,
         'quiet': not bool(settings.DEBUG),
         'verbose': bool(settings.DEBUG),

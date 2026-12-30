@@ -1,9 +1,12 @@
 import logging
+import shlex
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.test import SimpleTestCase, override_settings
 import yt_dlp
+from yt_dlp.postprocessor.exec import ExecPP
 from yt_dlp.utils import DownloadError
 from sync.youtube import (
     YouTubeError,
@@ -196,3 +199,90 @@ class AgeRestrictedCookiesTestCase(SimpleTestCase):
             self._download()
         self.assertEqual(self.mock_y.download.call_count, 2)
         self._assert_used_temporary_copy(self.seen_opts[1])
+
+
+class OutputPathTestCase(SimpleTestCase):
+    # Every one of these should be used as the literal name of the file
+    names = (
+        'plain name',
+        "it's 100% $HOME `name`",
+        '%(id)s',
+        '%(id&;echo changed;)q',
+        '%%(id&;echo changed;)q',
+        "'%(id&;echo changed;)q'",
+    )
+
+    def setUp(self):
+        # Disable general logging for test case
+        logging.disable(logging.CRITICAL)
+        temp_dir = TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.temp_dir = Path(temp_dir.name).resolve()
+
+    def _get_opts(self, output_file, extension):
+        with (
+            patch.dict(
+                'sync.youtube._defaults',
+                {
+                    'cachedir': str(self.temp_dir / 'cache'),
+                    'paths': {},
+                },
+            ),
+            patch('sync.youtube.yt_dlp.YoutubeDL') as mock_ytdl,
+            override_settings(COOKIES_FILE=self.temp_dir / 'cookies.txt'),
+        ):
+            # yt_dlp.parse_options() validates templates using the real class
+            mock_ytdl.validate_outtmpl = REAL_YOUTUBEDL.validate_outtmpl
+            mock_ytdl.return_value.__enter__.return_value.download.return_value = 0
+            download_media(
+                VIDEO_URL,
+                'bestaudio',
+                extension,
+                str(output_file),
+                False,
+                skip_sponsors=False,
+            )
+            return mock_ytdl.call_args.args[0]
+
+    def test_output_template_is_literal(self):
+        for name in self.names:
+            for extension in ('m4a', 'mkv'):
+                with self.subTest(name=name, extension=extension):
+                    filename = f'{name}.{extension}'
+                    opts = self._get_opts(self.temp_dir / filename, extension)
+                    with REAL_YOUTUBEDL({'quiet': True}) as y:
+                        result = y.evaluate_outtmpl(opts['outtmpl'], {'id': 'testid'})
+                    self.assertEqual(result, filename)
+
+    def test_audio_command_uses_literal_paths(self):
+        downloaded = self.temp_dir / "testid's 100%.m4a"
+        for name in self.names:
+            # the name is also used for the directory
+            with self.subTest(name=name):
+                output_dir = self.temp_dir / name
+                output_dir.mkdir()
+                output_file = output_dir / f'{name}.m4a'
+                opts = self._get_opts(output_file, 'm4a')
+                cmds = [
+                    cmd
+                    for pp in opts['postprocessors']
+                    if 'Exec' == pp['key']
+                    for cmd in pp['exec_cmd']
+                ]
+                self.assertEqual(len(cmds), 1)
+                info = {'id': 'testid', 'filepath': str(downloaded)}
+                with REAL_YOUTUBEDL({'quiet': True}) as y:
+                    command = ExecPP(y, cmds).parse_cmd(cmds[0], info)
+                expected = shlex.quote(str(output_file))
+                self.assertEqual(
+                    shlex.split(command),
+                    shlex.split(
+                        f'test -f {expected} || mv -T -u -- '
+                        f'{shlex.quote(str(downloaded))} {expected}'
+                    ),
+                )
+                # run it, the same way that yt-dlp does
+                downloaded.write_text(name)
+                subprocess.run(command, shell=True, check=True, cwd=self.temp_dir)
+                self.assertFalse(downloaded.exists())
+                self.assertEqual(output_file.read_text(), name)
