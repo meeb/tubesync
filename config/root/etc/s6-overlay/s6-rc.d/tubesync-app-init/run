@@ -3,18 +3,24 @@
 # Copy local_settings.py for the user
 if [ -f /config/tubesync/local_settings.py ]
 then
+    # app owns /config, so only access the files in it as app
+
     # from the image for an example or comparison
-    cp -v -p /app/tubesync/local_settings.py \
+    s6-setuidgid app tee /config/tubesync/local_settings.py.image \
+        < /app/tubesync/local_settings.py > /dev/null
+    s6-setuidgid app chmod 0755 \
         /config/tubesync/local_settings.py.image
 
     # to the image to apply the user's settings
-    cp -v -p /config/tubesync/local_settings.py \
-        /app/tubesync/local_settings.py
-
-    chown app:app \
-        /config/tubesync/local_settings.py.image
-    chmod 0755 \
-        /config/tubesync/local_settings.py.image
+    user_settings="$(mktemp)"
+    if ! s6-setuidgid app cat /config/tubesync/local_settings.py > "${user_settings}"
+    then
+        rm -f "${user_settings}"
+        echo 'ERROR: the app user cannot read /config/tubesync/local_settings.py' >&2
+        exit 1
+    fi
+    cat "${user_settings}" > /app/tubesync/local_settings.py
+    rm -f "${user_settings}"
 fi
 
 # Reset permissions

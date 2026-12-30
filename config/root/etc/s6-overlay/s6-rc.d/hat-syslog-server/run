@@ -9,9 +9,8 @@ DB_LOW_SIZE='100000'
 DIR="${XDG_STATE_HOME:-/config/state}/hat"
 DATABASE="${DIR}/syslog.db"
 
-mkdir -p "${DIR}"
-chown -R app:app "${DIR}"
-chmod 0700 "${DIR}"
+s6-setuidgid app mkdir -p "${DIR}"
+s6-setuidgid app chmod 0700 "${DIR}"
 
 exec s6-setuidgid app \
     hat-syslog-server --log-level 'INFO' \
