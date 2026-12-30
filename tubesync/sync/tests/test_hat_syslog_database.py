@@ -145,10 +145,9 @@ class HatSyslogTcpHandlerTestCase(unittest.IsolatedAsyncioTestCase):
     async def test_syslog_handler_delivers_records_over_tcp(self):
         from hat.syslog import common as hat_common
         from hat.syslog.server import syslog as syslog_server
-        from common.logs.syslog.hat import _default
+        from common.logs.syslog.hat import handler
 
-        handler_cls = _default.handler
-        if handler_cls.__name__.startswith('Mock'):
+        if handler.__name__.startswith('Mock'):
             self.skipTest('hat.syslog.handler is not available')
 
         with contextlib.closing(socket.socket()) as sock:
@@ -164,7 +163,7 @@ class HatSyslogTcpHandlerTestCase(unittest.IsolatedAsyncioTestCase):
             hat_common.parse_address(f'tcp://127.0.0.1:{port}'),
             on_msg,
         )
-        h = handler_cls(
+        h = handler(
             addr=f'tcp://127.0.0.1:{port}',
             queue_size=64,
             reconnect_delay=1,
