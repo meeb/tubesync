@@ -148,6 +148,33 @@ class UtilsTestCase(TestCase):
             'postgresql://tube%40sync:p%40ss%3Aw%2Ford%25@localhost:5432/tubesync')
         self.assertEqual(database_dict['USER'], 'tube@sync')
         self.assertEqual(database_dict['PASSWORD'], 'p@ss:w/ord%')
+        # IPv6 literal hosts, with and without an explicit port. The
+        # brackets are URL syntax and are not part of the host name.
+        database_dict = parse_database_connection_string(
+            'postgresql://tubesync:password@[::1]:5432/tubesync')
+        self.assertEqual(database_dict['HOST'], '::1')
+        self.assertEqual(database_dict['PORT'], 5432)
+        database_dict = parse_database_connection_string(
+            'postgresql://tubesync:password@[2001:db8::1]/tubesync')
+        self.assertEqual(database_dict['HOST'], '2001:db8::1')
+        self.assertEqual(database_dict['PORT'], 5432)
+        database_dict = parse_database_connection_string(
+            'mysql://tubesync:password@[::1]/tubesync')
+        self.assertEqual(database_dict['HOST'], '::1')
+        self.assertEqual(database_dict['PORT'], 3306)
+        # Malformed IPv6 literal hosts
+        with self.assertRaises(DatabaseConnectionError):
+            parse_database_connection_string(
+                'postgresql://tubesync:password@[::1/tubesync')
+        with self.assertRaises(DatabaseConnectionError):
+            parse_database_connection_string(
+                'postgresql://tubesync:password@[]:5432/tubesync')
+        with self.assertRaises(DatabaseConnectionError):
+            parse_database_connection_string(
+                'postgresql://tubesync:password@[::1]x/tubesync')
+        with self.assertRaises(DatabaseConnectionError):
+            parse_database_connection_string(
+                'postgresql://tubesync:password@[::1]:test/tubesync')
 
     def test_clean_filename(self):
         self.assertEqual(clean_filename('a'), 'a')

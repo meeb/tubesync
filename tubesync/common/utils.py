@@ -240,7 +240,21 @@ def parse_database_connection_string(database_connection_string):
     user_pass, host_port = host_parts
     # Reserved characters (such as '@' or ':') must be percent-encoded
     username, password = map(unquote, user_pass_parts)
-    host_port_parts = host_port.split(':')
+    if host_port.startswith('['):
+        # IPv6 literal, e.g. [::1] or [2001:db8::1]:5432. The brackets are
+        # part of the URL syntax only; Django expects the bare address.
+        closing_bracket = host_port.find(']')
+        if closing_bracket == -1:
+            raise DatabaseConnectionError('Database connection host must be a hostname or '
+                                          'a hostname:port combination')
+        hostname = host_port[1:closing_bracket]
+        remainder = host_port[closing_bracket + 1:]
+        if not hostname or (remainder and not remainder.startswith(':')):
+            raise DatabaseConnectionError('Database connection host must be a hostname or '
+                                          'a hostname:port combination')
+        host_port_parts = [hostname, remainder[1:]] if remainder else [hostname]
+    else:
+        host_port_parts = host_port.split(':')
     if len(host_port_parts) == 1:
         # No port number, assign a default port
         hostname = host_port_parts[0]
