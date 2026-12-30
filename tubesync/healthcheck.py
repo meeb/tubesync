@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -E
 '''
 
     Perform an HTTP request to a URL and exit with an exit code of 1 if the
