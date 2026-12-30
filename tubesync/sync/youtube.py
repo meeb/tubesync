@@ -7,6 +7,7 @@
 # ruff: file-ignore[SIM118]
 
 import os
+import threading
 
 from common.errors import FormatUnavailableError
 from common.logger import log
@@ -43,10 +44,15 @@ if _youtubedl_tempdir:
     _defaults['paths'] = _paths
 
 
-def _record_429(response, request):
+class HTTP429Abort(yt_dlp.utils.DownloadError):
+    """Stop this yt-dlp activity after an HTTP 429."""
+
+
+def _record_429(response, request, cause=None):
     if 429 != getattr(response, 'status', None):
         return
 
+    abort.set()
     with suppress(Exception):
         HUEY.storage.incr('yt_dlp_429')
 
@@ -58,9 +64,15 @@ def _record_429(response, request):
     safe_url = f'{parts.scheme}://{host}{parts.path}'
 
     retry_after = response.headers.get('Retry-After')
+
+    # TubeSync's existing logger; query strings are deliberately omitted.
     log.error(
         f'[yt-dlp HTTP 429] url={safe_url} retry-after={retry_after}'
     )
+
+    error = HTTP429Abort(f'HTTP 429 from {safe_url}')
+    if cause is not None:
+        raise error from cause
 
 
 def _run_with_429_recording(method, *args, **kwargs):
@@ -69,13 +81,18 @@ def _run_with_429_recording(method, *args, **kwargs):
     if director is None:
         raise TypeError('method must be bound to a yt-dlp YoutubeDL instance')
 
+    abort = threading.Event()
     original_send = director.send
 
     def recording_send(request):
+        # Prevent new network requests after the first observed 429.
+        if abort.is_set():
+            raise HTTP429Abort('Request aborted after an earlier HTTP 429')
+
         try:
             response = original_send(request)
         except HTTPError as exc:
-            _record_429(exc.response, request)
+            _record_429(exc.response, request, exc)
             raise
         else:
             # Also cover a handler that returns a 429 response instead of raising.
