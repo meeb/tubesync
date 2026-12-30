@@ -217,7 +217,7 @@ class OutputPathTestCase(SimpleTestCase):
         logging.disable(logging.CRITICAL)
         temp_dir = TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        self.temp_dir = Path(temp_dir.name).resolve()
+        self.temp_dir = Path(temp_dir.name).resolve(strict=True)
 
     def _get_opts(self, output_file, extension):
         with (
