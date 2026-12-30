@@ -194,6 +194,11 @@ OIDC_ALLOWED_SUBJECTS_STR = getenv('TUBESYNC_OIDC_ALLOWED_SUBJECTS')
 OIDC_ALLOWED_SUBJECTS = tuple(
     subject.strip() for subject in OIDC_ALLOWED_SUBJECTS_STR.split(',') if subject.strip()
 )
+# TUBESYNC_OIDC_ADMIN_SUBJECTS: A comma-separated list of 'sub' claims
+OIDC_ADMIN_SUBJECTS_STR = getenv('TUBESYNC_OIDC_ADMIN_SUBJECTS')
+OIDC_ADMIN_SUBJECTS = tuple(
+    subject.strip() for subject in OIDC_ADMIN_SUBJECTS_STR.split(',') if subject.strip()
+)
 OIDC_CA_FILE = getenv('TUBESYNC_OIDC_CA_FILE').strip() or None
 OIDC_PUBLIC_URL = getenv('TUBESYNC_OIDC_PUBLIC_URL').strip()
 
