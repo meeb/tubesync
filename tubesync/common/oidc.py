@@ -1,17 +1,20 @@
 """
 Sign in with an OpenID Connect provider.
 
-This replaces the HTTP basic authentication prompt, not the user accounts that
-the Django admin uses. TubeSync has no concept of users, so a valid login is
-only remembered in the session.
+This replaces the HTTP basic authentication prompt. TubeSync has no concept of
+users, so a valid login is only remembered in the session. The exception is the
+Django admin, which needs a user account. The subjects in `OIDC_ADMIN_SUBJECTS`
+are signed in to one that belongs to them.
 """
 
 from datetime import timedelta
+from hashlib import sha256
 from urllib.parse import urlencode, urljoin
 
 from authlib.common.errors import AuthlibBaseError
 from authlib.integrations.django_client import OAuth
 from django.conf import settings
+from django.contrib import auth
 from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 from django.utils import timezone
@@ -20,6 +23,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from requests import RequestException
 
 
+ADMIN_BACKEND = 'common.backends.OIDCAdminBackend'
 CLIENT_NAME = 'tubesync'
 OFFLINE_COOKIE_NAME = 'tubesync_oidc_offline'
 SESSION_KEY = 'oidc'
@@ -69,6 +73,29 @@ def get_client():
 def is_allowed(subject):
     allowed = settings.OIDC_ALLOWED_SUBJECTS
     return bool(subject) and (not allowed or subject in allowed)
+
+
+def is_admin(subject):
+    return is_allowed(subject) and subject in settings.OIDC_ADMIN_SUBJECTS
+
+
+def get_admin_username(subject):
+    """
+    A subject is only unique for its issuer, and can be longer than a username.
+    """
+    digest = sha256(f'{settings.OIDC_ISSUER} {subject}'.encode()).hexdigest()
+    return f'oidc-{digest}'
+
+
+def sign_in_to_admin(request, subject):
+    user = None
+    if is_admin(subject):
+        user = auth.authenticate(request, oidc_subject=subject)
+    if user is not None:
+        auth.login(request, user)
+    elif ADMIN_BACKEND == request.session.get(auth.BACKEND_SESSION_KEY):
+        # This browser was signed in to the admin with another subject
+        request.session.flush()
 
 
 def is_signed_in(request):
@@ -164,6 +191,8 @@ def finish_login(request):
 
     # A new session ID, in case someone else knows the one used until now
     request.session.cycle_key()
+    # Before the session is changed, because this can replace it
+    sign_in_to_admin(request, subject)
     request.session[SESSION_KEY] = {'iss': claims['iss'], 'sub': subject}
     request.session.set_expiry(
         timezone.now() + timedelta(seconds=settings.OIDC_SESSION_AGE)
