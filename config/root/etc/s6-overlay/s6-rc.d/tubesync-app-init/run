@@ -3,11 +3,12 @@
 # Copy local_settings.py for the user
 if [ -f /config/tubesync/local_settings.py ]
 then
-    # app owns /config, so only access the files in it as app
+    # app can replace files in /config, so do not act as root there
 
     # from the image for an example or comparison
-    s6-setuidgid app tee /config/tubesync/local_settings.py.image \
-        < /app/tubesync/local_settings.py > /dev/null
+    chmod a+r /app/tubesync/local_settings.py
+    s6-setuidgid app cp -v -p /app/tubesync/local_settings.py \
+        /config/tubesync/local_settings.py.image
     s6-setuidgid app chmod 0755 \
         /config/tubesync/local_settings.py.image
 
@@ -16,10 +17,10 @@ then
     if ! s6-setuidgid app cat /config/tubesync/local_settings.py > "${user_settings}"
     then
         rm -f "${user_settings}"
-        echo 'ERROR: the app user cannot read /config/tubesync/local_settings.py' >&2
+        echo 1>&2 'ERROR: the app user cannot read /config/tubesync/local_settings.py'
         exit 1
     fi
-    cat "${user_settings}" > /app/tubesync/local_settings.py
+    cp -v "${user_settings}" /app/tubesync/local_settings.py
     rm -f "${user_settings}"
 fi
 
