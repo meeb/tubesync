@@ -14,6 +14,7 @@ from django.views.generic.detail import SingleObjectMixin
 from django.http import HttpResponse
 from django.urls import reverse_lazy
 from django.db.models import Q
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from common.models import TaskHistory
 from common.utils import append_uri_params, glob_quote
@@ -129,8 +130,9 @@ class MediaView(ListView):
         data['message'] = ''
         data['source'] = None
         if self.filter_source:
-            message = str(self.messages.get('filter', ''))
-            data['message'] = message.format(name=self.filter_source.name)
+            data['message'] = format_html(
+                self.messages['filter'], name=self.filter_source.name
+            )
             data['source'] = self.filter_source
         data['show_skipped'] = self.show_skipped
         data['only_skipped'] = self.only_skipped

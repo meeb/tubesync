@@ -4,8 +4,10 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.template.defaultfilters import date
+from django.template.loader import render_to_string
 from django.test import TestCase, Client, override_settings
 from django.utils import timezone
+from django.utils.html import escape
 from django_huey import DJANGO_HUEY, get_queue
 from common.models import TaskHistory
 from sync.models import Source, Media
@@ -517,6 +519,61 @@ class FrontEndTestCase(TestCase):
         # Completed tasks overview page
         response = c.get('/tasks-completed')
         self.assertEqual(response.status_code, 200)
+
+    def test_messages_are_escaped(self):
+        c = Client()
+        name = '<em>"Tom" & \'Jerry\'</em>'
+        escaped_name = escape(name)
+        source = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL),
+            key='messages-test',
+            name=name,
+            directory='messages-test',
+        )
+        task = TaskHistory.objects.create(
+            name='test', task_id='messages-test', verbose_name=f'[status] {name}'
+        )
+        missing_pk = task.pk + 1
+        # Values from the query string or the database are text, not markup
+        for url, params, expected in (
+            (
+                '/tasks',
+                {'message': 'revoked', 'pk': missing_pk, 'task_id': name},
+                f'Revoked task: {escaped_name}',
+            ),
+            (
+                '/tasks',
+                {'message': 'scheduled', 'pk': task.pk},
+                f'Scheduled task: {escaped_name}',
+            ),
+            (
+                '/tasks',
+                {'filter': source.pk},
+                f'filtered for source: <strong>{escaped_name}</strong>',
+            ),
+            (
+                '/tasks-completed',
+                {'filter': source.pk},
+                f'filtered for source: <strong>{escaped_name}</strong>',
+            ),
+            (
+                '/media',
+                {'filter': source.pk},
+                f'filtered for source: <strong>{escaped_name}</strong>',
+            ),
+        ):
+            with self.subTest(url=url, params=params):
+                response = c.get(url, params)
+                self.assertContains(response, expected)
+                self.assertNotContains(response, name)
+        # Without a source there is nothing to say about the filter
+        response = c.get('/tasks', {'message': 'filter'})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['message'])
+        # The error box uses the same rendering
+        rendered = render_to_string('errorbox.html', {'message': name})
+        self.assertIn(escaped_name, rendered)
+        self.assertNotIn(name, rendered)
 
     def test_mediaservers(self):
         # Media servers overview page
