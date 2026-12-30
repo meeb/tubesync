@@ -69,6 +69,23 @@ class MediaTestCase(TestCase):
             self.assertEqual(expected_node.tag, nfo_node.tag)
             self.assertEqual(expected_node.text, nfo_node.text)
 
+    def test_nfo_runtime_is_in_minutes(self):
+        for duration, expected in (
+            (None, None),
+            (0, None),
+            (29, None),
+            (30, '1'),
+            (59, '1'),
+            (89, '1'),
+            (90, '2'),
+            (401.0, '7'),
+            (90000, '1500'),
+        ):
+            with self.subTest(duration=duration):
+                self.media.duration = duration
+                nfo_tree = ElementTree.fromstring(self.media.nfoxml)
+                self.assertEqual(expected, nfo_tree.findtext('runtime'))
+
     def test_failed_format_removes_stored_formats(self):
         self.media.ingest_metadata({
             'extractor_key': 'Youtube',

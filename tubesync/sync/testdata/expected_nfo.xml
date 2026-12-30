@@ -13,7 +13,7 @@
   <plot>no fancy stuff desc</plot>
   <thumb />
   <mpaa>50</mpaa>
-  <runtime>401</runtime>
+  <runtime>7</runtime>
   <id>mediakey</id>
   <uniqueid default="True" type="youtube">mediakey</uniqueid>
   <studio>test uploader</studio>
