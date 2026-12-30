@@ -1001,10 +1001,12 @@ class Media(models.Model):
             nfo.append(_nfo_element(nfo,
                 'mpaa', str(self.age_limit),
             ))
-        # runtime = media metadata duration in seconds
-        nfo.append(_nfo_element(nfo,
-            'runtime', str(self.duration),
-        ))
+        # runtime = media metadata duration in minutes, rounded to the nearest
+        runtime = int((self.duration or 0) + 30) // 60
+        if runtime > 0:
+            nfo.append(_nfo_element(nfo,
+                'runtime', str(runtime),
+            ))
         # id = media key
         nfo.append(_nfo_element(nfo,
             'id', str(self.key).strip(),
