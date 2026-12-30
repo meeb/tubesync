@@ -250,6 +250,23 @@ class FrontEndTestCase(TestCase):
             'sponsorblock_categories': data_categories,
             'sub_langs': 'en',
         }
+        # An invalid media format is reported on the form
+        response = c.post('/source-add', {**data, 'media_format': '%(id)s{bad}'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('media_format', response.context['form'].errors)
+        # Output template syntax is not accepted
+        for field_name in ('directory', 'media_format'):
+            with self.subTest(field_name=field_name):
+                response = c.post(
+                    '/source-add',
+                    {
+                        **data,
+                        field_name: '{key}%(id)s.{ext}',
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(field_name, response.context['form'].errors)
+                self.assertFalse(Source.objects.exists())
         response = c.post('/source-add', data)
         self.assertEqual(response.status_code, 302)
         url_parts = urlsplit(response.url)

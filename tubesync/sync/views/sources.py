@@ -179,6 +179,7 @@ class EditSourceMixin:
         'invalid_media_format': _('Invalid media format, the media format contains '
                                   'errors or is empty. Check the table at the end of '
                                   'this page for valid media name variables'),
+        'template_syntax': _('This field cannot contain "%("'),
         'dir_outside_dlroot': _('You cannot specify a directory outside of the '
                                 'base directory (%BASEDIR%)')
     }
@@ -211,6 +212,14 @@ class EditSourceMixin:
                     )
                 ),
             )
+
+        # yt-dlp output template syntax is not supported in these fields.
+        # A field that already has an error is not in cleaned_data.
+        for field_name in ('directory', 'media_format'):
+            if '%(' in form.cleaned_data.get(field_name, ''):
+                form.add_error(
+                    field_name, ValidationError(self.errors['template_syntax'])
+                )
 
         if form.errors:
             return super().form_invalid(form)
