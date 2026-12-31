@@ -1,16 +1,25 @@
 #!/command/with-contenv bash
 
-# Change runtime user UID and GID
-groupmod -o -g "${PGID:=911}" app
-usermod -o -u "${PUID:=911}" app
+if [[ 0 -eq "${EUID}" ]]
+then
+    # Change runtime user UID and GID
+    groupmod -o -g "${PGID:=911}" app
+    usermod -o -u "${PUID:=911}" app
+else
+    # The image has an empty directory that belongs to root
+    rmdir /run/app 2>/dev/null
+fi
 
 # Ensure existence and reset permissions
 mkdir -v -p /run/app
-chown -R app:app /run/app
+[[ 0 -ne "${EUID}" ]] || chown -R app:app /run/app
 chmod -R 0700 /run/app
 
 # Ensure /config directories exist
 mkdir -v -p /config/{cache,media,state,tasks,tubesync}
+
+# Only root can change the owner
+[[ 0 -eq "${EUID}" ]] || exit 0
 
 # Reset permissions
 chown -R app:app /config

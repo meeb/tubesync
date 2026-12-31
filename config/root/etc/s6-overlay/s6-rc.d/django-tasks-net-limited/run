@@ -29,7 +29,7 @@ os.execv(
     [
         '/usr/bin/env',
         'nice', '-n', str(nice_value),
-        '/command/s6-setuidgid', 'app',
+        '/usr/local/bin/as-app',
         sys.executable, '/app/manage.py',
         'db_worker', '-v', '2', '--no-reload',
         '--interval', '20', '--max-tasks', '100',

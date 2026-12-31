@@ -2,6 +2,9 @@
 
 set -e
 
+# Without root, every service already belongs to the same user
+[[ 0 -eq "${EUID}" ]] || exit 0
+
 bundle_dependencies() {
     /command/s6-rc-db all-dependencies "${1}"
 }

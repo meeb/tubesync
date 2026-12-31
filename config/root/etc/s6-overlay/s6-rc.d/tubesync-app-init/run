@@ -1,5 +1,17 @@
 #!/command/with-contenv bash
 
+# Only root can change files in /app
+if [[ 0 -ne "${EUID}" ]]
+then
+    if [ -f /config/tubesync/local_settings.py ] && \
+        ! cmp -s /config/tubesync/local_settings.py /app/tubesync/local_settings.py
+    then
+        echo 1>&2 'WARNING: /config/tubesync/local_settings.py is not used without root.'
+        echo 1>&2 'WARNING: Mount it at /app/tubesync/local_settings.py instead.'
+    fi
+    exit 0
+fi
+
 # Copy local_settings.py for the user
 if [ -f /config/tubesync/local_settings.py ]
 then

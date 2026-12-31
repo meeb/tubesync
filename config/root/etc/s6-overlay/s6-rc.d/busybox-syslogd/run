@@ -7,6 +7,12 @@ install_pkg() {
 set -e
 cd /
 
+if [[ 0 -ne "${EUID}" ]]
+then
+    # Only root can create /dev/log, so everything logs to hat-syslog-server
+    exec /command/s6-pause
+fi
+
 install -d -o root -g app -m 0750 /run/syslog
 
 command -v busybox >/dev/null || install_pkg

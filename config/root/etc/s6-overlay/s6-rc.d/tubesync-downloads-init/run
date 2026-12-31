@@ -1,5 +1,8 @@
 #!/command/with-contenv bash
 
+# Only root can change the owner
+[[ 0 -eq "${EUID}" ]] || exit 0
+
 # Optionally reset the download dir permissions
 if [[ 'True' != "${TUBESYNC_RESET_DOWNLOAD_DIR:-True}" ]]
 then

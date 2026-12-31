@@ -181,6 +181,34 @@ services:
 > 
 > Matching these user and group ID numbers prevents issues when executing file actions, such as writing metadata. See [this issue](https://github.com/meeb/tubesync/issues/616#issuecomment-2593458282) for details.
 
+## Running without root
+
+You can also start the container as a normal user. Use `--user` instead of `PUID` and
+`PGID`, and make sure that user owns the config and downloads directories:
+
+```bash
+$ docker run \
+  -d \
+  --name tubesync \
+  --user 1000:1000 \
+  -e TZ=Europe/London \
+  -v /some/directory/tubesync-config:/config \
+  -v /some/directory/tubesync-downloads:/downloads \
+  -p 4848:4848 \
+  --stop-timeout 1800 \
+  ghcr.io/meeb/tubesync:latest
+```
+
+If you use `--security-opt no-new-privileges`, also add
+`--tmpfs /run:uid=1000,gid=1000,mode=755,exec`.
+
+A few things still need root:
+
+- `/config/tubesync/local_settings.py` is not used. Mount your file at
+  `/app/tubesync/local_settings.py` instead.
+- `TUBESYNC_DEBIAN_APT_UPGRADE` does nothing.
+- The bundled `bgutil-ytdlp-pot-provider` and `yt-cipher` services do not run.
+
 ## Optional authentication
 
 You can enable basic HTTP authentication by setting the `HTTP_USER` and `HTTP_PASS`

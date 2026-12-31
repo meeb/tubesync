@@ -33,14 +33,16 @@ wsgi_app = 'tubesync.wsgi:application'
 loglevel = 'info'
 capture_output = True
 syslog = True
-syslog_addr = 'unix:///dev/log'
+# Only root can create /dev/log, so without it use hat-syslog-server
+syslog_addr = 'unix:///dev/log' if os.path.exists('/dev/log') else 'udp://127.0.0.1:6514'
 syslog_facility = 'local2'
 
 ##### Process
 proc_name = 'gunicorn'
 daemon = False
-user = 'app'
-group = 'app'
+if 0 == os.geteuid():
+    user = 'app'
+    group = 'app'
 chdir = '/app'
 control_socket = '/run/app/gunicorn.ctl'
 control_socket_disable = True

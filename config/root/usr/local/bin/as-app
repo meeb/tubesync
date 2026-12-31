@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# Run a command as the app user.
+# A container that was not started as root cannot switch users, so it runs as is.
+if [ 0 -eq "$(id -u)" ]
+then
+    exec /command/s6-setuidgid app "$@"
+fi
+
+exec "$@"
