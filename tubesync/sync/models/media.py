@@ -1144,7 +1144,7 @@ class Media(models.Model):
 
     def other_media_file_filter(self):
         path = Path(self.media_file.name)
-        prefix = f'{path.with_suffix("")}.'
+        prefix = str(path.with_suffix(''))
         names = Media.objects.filter(
             media_file__startswith=prefix,
         ).exclude(pk=self.pk).values_list('media_file', flat=True)
@@ -1157,7 +1157,7 @@ class Media(models.Model):
             other = Path(name)
             filenames.add(other.name)
             if len(other.stem) > len(path.stem):
-                prefixes.extend((f'{other.stem}.', f'{other.stem}-poster.'))
+                prefixes.extend((f'{other.stem}.', f'{other.stem}-'))
         related_prefixes = tuple(prefixes)
 
         def belongs_to_other_media(candidate):
@@ -1183,10 +1183,7 @@ class Media(models.Model):
                 # collect the list of files to move
                 # this should not include the video we just moved
                 (old_prefix_path, old_stem) = directory_and_stem(old_video_path)
-                other_paths = [
-                    *old_prefix_path.glob(glob_quote(old_stem) + '.*'),
-                    *old_prefix_path.glob(glob_quote(old_stem) + '-poster.*'),
-                ]
+                other_paths = list(old_prefix_path.glob(glob_quote(old_stem) + '*'))
                 belongs_to_other_media = self.other_media_file_filter()
                 other_paths = [p for p in other_paths if not belongs_to_other_media(p)]
                 log.info(f'Collected {len(other_paths)} other paths for: {self!s}')
