@@ -8,13 +8,20 @@ import os
 import pstats
 import string
 import time
-from django.core.exceptions import ImproperlyConfigured
-from django.core.paginator import Paginator
+
 from functools import partial
 from itertools import chain
 from operator import attrgetter, itemgetter
 from pathlib import Path
-from urllib.parse import unquote, urlunsplit, urlencode, urlparse
+from urllib.parse import (
+    unquote,
+    urlencode, urlparse,
+    urlsplit, urlunsplit,
+)  # fmt: skip
+
+from django.core.exceptions import ImproperlyConfigured
+from django.core.paginator import Paginator
+
 from .errors import DatabaseConnectionError, QuerySetEmptyError
 
 
@@ -185,12 +192,12 @@ def validate_oidc_settings(issuer, client_id, client_secret, /):
 
 
 def parse_database_connection_string(database_connection_string):
-    '''
-        Parses a connection string in a URL style format, such as:
-            postgresql://tubesync:password@localhost:5432/tubesync
-            mysql://someuser:somepassword@localhost:3306/tubesync
-        into a Django-compatible settings.DATABASES dict format. 
-    '''
+    """
+    Parses a connection string in a URL style format, such as:
+        postgresql://tubesync:password@localhost:5432/tubesync
+        mysql://someuser:somepassword@localhost:3306/tubesync
+    into a Django-compatible settings.DATABASES dict format. 
+    """
     valid_drivers = ('postgresql', 'mysql')
     default_ports = {
         'postgresql': 5432,
@@ -203,7 +210,7 @@ def parse_database_connection_string(database_connection_string):
     backend_options = {
         'postgresql': dict(pool={
             'max_size': 10, # default: None (static min_size pool)
-            'min_size': 3, # default: 4
+            'min_size': 1, # default: 4
             'num_workers': 2, # default: 3
             'timeout': 180, # default: 30
         }),
@@ -217,29 +224,51 @@ def parse_database_connection_string(database_connection_string):
         },
         'postgresql': dict(),
     }
+
     try:
-        parts = urlparse(str(database_connection_string))
+        input = str(database_connection_string)
+        parsed_url = urlparse(input)
+        split_url = urlsplit(input)
     except Exception as e:
         raise DatabaseConnectionError(f'Failed to parse "{database_connection_string}" '
                                       f'as a database connection string: {e}') from e
-    driver = parts.scheme
-    user_pass_host_port = parts.netloc
-    database = parts.path.removeprefix('/')
+    driver = split_url.scheme
     if driver not in valid_drivers:
         raise DatabaseConnectionError(f'Database connection string '
                                       f'"{database_connection_string}" specified an '
                                       f'invalid driver, must be one of {valid_drivers}')
+
     django_driver = django_backends.get(driver)
-    host_parts = user_pass_host_port.split('@')
-    user_pass_parts = host_parts[0].split(':')
+
+    # urlsplit parses the authority and credentials, including encoded
+    # delimiters in the username or password.
+    if (
+        split_url.username is None
+        or split_url.password is None
+        or split_url.hostname is None
+    ):
+        raise DatabaseConnectionError(
+            'Database connection string netloc must be in '
+            'the format of user:pass@host'
+        )
+
+    # Reserved characters (such as '@' or ':') must be percent-encoded
+    username = unquote(split_url.username)
+    password = unquote(split_url.password)
+    hostname = split_url.hostname
+
+    host_parts = parsed_url.netloc.split('@')
+    user_pass, host_port = host_parts
+    user_pass_parts = user_pass.split(':')
+    host_port_parts = host_port.rsplit(':', 1)
     if len(host_parts) != 2 or len(user_pass_parts) != 2:
         raise DatabaseConnectionError('Database connection string netloc must be in '
                                       'the format of user:pass@host')
-    # user_pass never used
-    # ruff: ignore[RUF059]
-    user_pass, host_port = host_parts
-    # Reserved characters (such as '@' or ':') must be percent-encoded
-    username, password = map(unquote, user_pass_parts)
+
+    username_p, password_p = map(unquote, user_pass_parts)
+    assert username_p == username
+    assert password_p == password
+
     if host_port.startswith('['):
         # IPv6 literal, e.g. [::1] or [2001:db8::1]:5432. The brackets are
         # part of the URL syntax only; Django expects the bare address.
@@ -247,35 +276,56 @@ def parse_database_connection_string(database_connection_string):
         if closing_bracket == -1:
             raise DatabaseConnectionError('Database connection host must be a hostname or '
                                           'a hostname:port combination')
-        hostname = host_port[1:closing_bracket]
+        hostname_p = host_port[1:closing_bracket]
         remainder = host_port[closing_bracket + 1:]
-        if not hostname or (remainder and not remainder.startswith(':')):
+        if not hostname_p or (remainder and not remainder.startswith(':')):
             raise DatabaseConnectionError('Database connection host must be a hostname or '
                                           'a hostname:port combination')
-        host_port_parts = [hostname, remainder[1:]] if remainder else [hostname]
-    else:
-        host_port_parts = host_port.split(':')
-    if len(host_port_parts) == 1:
+        host_port_parts = [hostname_p, remainder[1:]] if remainder else [hostname_p]
+
+    if 1 == len(host_port_parts):
         # No port number, assign a default port
-        hostname = host_port_parts[0]
-        port = default_ports.get(driver)
-    elif len(host_port_parts) == 2:
+        hostname_p = host_port_parts[0]
+        port_p = default_ports.get(driver)
+    elif 2 == len(host_port_parts):
         # Host name and port number
-        hostname, port = host_port_parts
+        hostname_p, port_p = host_port_parts
         try:
-            port = int(port)
+            port_p = int(port_p)
         except (ValueError, TypeError) as e:
             raise DatabaseConnectionError(f'Database connection string contained an '
                                           f'invalid port, ports must be integers: '
                                           f'{e}') from e
-        if not (0 < port < (2**16)):
+        if not (0 < port_p < (2**16)):
             raise DatabaseConnectionError(f'Database connection string contained an '
                                           f'invalid port, ports must be between 1 and '
-                                          f'65535, got {port}')
+                                          f'65535, got {port_p}')
     else:
         # Malformed
         raise DatabaseConnectionError('Database connection host must be a hostname or '
                                       'a hostname:port combination')
+    try:
+        port = split_url.port
+    except ValueError as exc:
+        raise DatabaseConnectionError(
+            'Database connection string contained an invalid port, '
+            f'ports must be integers: {exc}'
+        ) from exc
+
+    if port is None:
+        port = default_ports[driver]
+    elif not 0 < port < 2**16:
+        raise DatabaseConnectionError(
+            'Database connection string contained an invalid port, '
+            f'ports must be between 1 and 65535, got {port}'
+        )
+
+    assert hostname_p == hostname
+    assert port_p == port
+    assert parsed_url.path == split_url.path
+
+    database = split_url.path.removeprefix('/')
+
     if not database:
         raise DatabaseConnectionError('Database connection string path must be a '
                                       'string in the format of /databasename')    
