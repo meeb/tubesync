@@ -1142,6 +1142,29 @@ class Media(models.Model):
 
         return str(episode_number)
 
+    def other_media_file_filter(self):
+        path = Path(self.media_file.name)
+        prefix = f'{path.with_suffix("")}.'
+        names = Media.objects.filter(
+            media_file__startswith=prefix,
+        ).exclude(pk=self.pk).values_list('media_file', flat=True)
+        filenames = set()
+        prefixes = []
+        for name in names:
+            # SQLite's startswith is case-insensitive.
+            if not name.startswith(prefix) or '/' in name[len(prefix):]:
+                continue
+            other = Path(name)
+            filenames.add(other.name)
+            if len(other.stem) > len(path.stem):
+                prefixes.extend((f'{other.stem}.', f'{other.stem}-poster.'))
+        related_prefixes = tuple(prefixes)
+
+        def belongs_to_other_media(candidate):
+            return candidate.name in filenames or candidate.name.startswith(related_prefixes)
+
+        return belongs_to_other_media
+
     def rename_files(self):
         if self.downloaded and self.media_file:
             old_video_path = Path(self.media_file.path)
@@ -1164,6 +1187,8 @@ class Media(models.Model):
                     *old_prefix_path.glob(glob_quote(old_stem) + '.*'),
                     *old_prefix_path.glob(glob_quote(old_stem) + '-poster.*'),
                 ]
+                belongs_to_other_media = self.other_media_file_filter()
+                other_paths = [p for p in other_paths if not belongs_to_other_media(p)]
                 log.info(f'Collected {len(other_paths)} other paths for: {self!s}')
 
                 # adopt orphaned files, if possible

@@ -382,6 +382,32 @@ class OtherMediaFilesTestCase(TestCase):
     def file_names(self):
         return sorted(path.name for path in self.source.directory_path.iterdir())
 
+    def create_dotted_media(self):
+        names = ('Part 1.5.mkv', 'Part 1.5.en.vtt', 'Part 1.5-poster.jpg')
+        self.create_files(*names)
+        Media.objects.create(
+            key='dottedkey', source=self.source,
+            media_file=str(self.source.type_directory_path / names[0]),
+        )
+        return names
+
+    def test_rename_keeps_files_of_media_with_dotted_name(self):
+        other = self.create_dotted_media()
+        self.create_files('Part 1.mkv', 'Part 1.en.vtt')
+        renamed = ('Intro.mkv', 'Intro.en.vtt')
+        for name in (*renamed, 'Intro.5.mkv', 'Intro.5.en.vtt', 'Intro.5-poster.jpg'):
+            self.addCleanup((self.source.directory_path / name).unlink, missing_ok=True)
+        self.set_downloaded('Part 1.mkv')
+        self.media.rename_files()
+        self.assertEqual(self.file_names(), sorted((*renamed, *other)))
+
+    def test_delete_keeps_files_of_media_with_dotted_name(self):
+        other = self.create_dotted_media()
+        self.create_files('Part 1.mkv', 'Part 1.en.vtt', 'Part 1.nfo')
+        self.set_downloaded('Part 1.mkv')
+        self.media.delete()
+        self.assertEqual(self.file_names(), sorted(other))
+
     def test_rename_keeps_files_of_media_with_longer_name(self):
         self.create_files(
             'Part 1.mkv', 'Part 1.en.vtt', 'Part 1-poster.jpg', 'Part 10.mkv',
