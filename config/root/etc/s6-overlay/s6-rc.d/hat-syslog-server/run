@@ -9,9 +9,14 @@ DB_LOW_SIZE='100000'
 DIR="${XDG_STATE_HOME:-/config/state}/hat"
 DATABASE="${DIR}/syslog.db"
 
-mkdir -p "${DIR}"
-chown -R app:app "${DIR}"
-chmod 0700 "${DIR}"
+# app can replace directories in /config, so do not act as root there
+if [[ "${DIR}" == /config/* ]]
+then
+    s6-setuidgid app install -d -m 0700 "${DIR}"
+else
+    install -d -o app -g app -m 0700 "${DIR}"
+    chown -R app:app "${DIR}"
+fi
 
 exec s6-setuidgid app \
     hat-syslog-server --log-level 'INFO' \
