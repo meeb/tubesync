@@ -41,7 +41,7 @@ determine_cores() {
     local minimum="${1:-1}" nproc_cores usable
 
     nproc_cores="$(nproc --ignore=2 || echo 0)"
-    usable="$(python3 -c 'n=int("'"${nproc_cores}"'"); from common.utils import get_usable_cpu_count; print(min(n, get_usable_cpu_count()));' || echo 0)"
+    usable="$(cd /app && python3 -E -c 'n=int("'"${nproc_cores}"'"); from common.utils import get_usable_cpu_count; print(min(n, get_usable_cpu_count()));' || echo 0)"
 
     if (( "${usable}" < "${minimum}" )) ; then
         printf -- '%d\n' "${minimum}"
