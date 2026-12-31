@@ -138,7 +138,7 @@ class UtilsTestCase(TestCase):
         # Invalid username or password
         with self.assertRaises(DatabaseConnectionError):
             parse_database_connection_string(
-                'postgresql://tubesync:password:test@localhost:5432/tubesync')
+                'postgresql://tubesync:password#is_url_broken?yes;it%20is,very#broken@localhost:5432/tubesync')
         # Invalid database name
         with self.assertRaises(DatabaseConnectionError):
             parse_database_connection_string(
