@@ -20,5 +20,5 @@ then
     rm ${PIDFILE}
 fi
 
-exec s6-setuidgid app \
+exec as-app \
     /usr/local/bin/gunicorn --config /app/tubesync/gunicorn.py

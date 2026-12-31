@@ -10,15 +10,15 @@ DIR="${XDG_STATE_HOME:-/config/state}/hat"
 DATABASE="${DIR}/syslog.db"
 
 # app can replace directories in /config, so do not act as root there
-if [[ "${DIR}" == /config/* ]]
+if [[ 0 -ne "${EUID}" || "${DIR}" == /config/* ]]
 then
-    s6-setuidgid app install -d -m 0700 "${DIR}"
+    as-app install -d -m 0700 "${DIR}"
 else
     install -d -o app -g app -m 0700 "${DIR}"
     chown -R app:app "${DIR}"
 fi
 
-exec s6-setuidgid app \
+exec as-app \
     hat-syslog-server --log-level 'INFO' \
         --db-high-size "${DB_HIGH_SIZE}" --db-low-size "${DB_LOW_SIZE}" \
         --db-enable-archive --db-path "${DATABASE}"

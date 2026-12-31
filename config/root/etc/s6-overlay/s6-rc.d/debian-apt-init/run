@@ -2,6 +2,9 @@
 
 set -e
 
+# Only root can change packages
+[[ 0 -eq "${EUID}" ]] || exit 0
+
 if [[ 'True' != "${TUBESYNC_DEBIAN_APT_UPGRADE:-False}" ]]
 then
     apt-get distclean

@@ -215,7 +215,7 @@ if '__main__' == __name__:
         if os.path.exists(lf):
             latest_version = exists_read(vf, '').strip()
             cmd = [
-                '/command/s6-setuidgid', 'app',
+                '/usr/local/bin/as-app',
                 '/usr/bin/env', 'python3', '/app/manage.py', 'stop-queue',
                 '--installed', yt_dlp_version,
                 '--latest', latest_version,

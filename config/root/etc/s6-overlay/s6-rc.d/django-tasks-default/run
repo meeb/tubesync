@@ -59,7 +59,7 @@ if [[ -d "${service_directory}/instances/1/supervise" ]]; then
 fi
 
 # When the first worker was not created, run at least one.
-exec nice -n "${TUBESYNC_NICE:-1}" s6-setuidgid app \
+exec nice -n "${TUBESYNC_NICE:-1}" as-app \
     /usr/bin/python3 /app/manage.py db_worker -v 2 \
     --no-reload --interval 20 --max-tasks 100 \
     --queue-name '*' --exclude-queues limited
