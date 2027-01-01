@@ -4,8 +4,9 @@ import re
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 from django.conf import settings
-from django.core.management import call_command
+from django.core.management import call_command, CommandError
 from django.template.loader import get_template
 from django.test import TestCase
 from django.utils import timezone
@@ -15,15 +16,15 @@ from sync.choices import (
     Val, Fallback, SourceResolution,
     YouTube_AudioCodec, YouTube_VideoCodec,
     YouTube_SourceType,
-)
+)  # fmt: skip
 
 from .fixtures import all_test_metadata
 
 # temporary for compatibility with old testing code
 metadata = all_test_metadata['boring']
 
-class FilepathTestCase(TestCase):
 
+class FilepathTestCase(TestCase):
     def setUp(self):
         # Disable general logging for test case
         logging.disable(logging.CRITICAL)
@@ -42,7 +43,7 @@ class FilepathTestCase(TestCase):
             source_acodec=Val(YouTube_AudioCodec.OPUS),
             prefer_60fps=False,
             prefer_hdr=False,
-            fallback=Val(Fallback.FAIL)
+            fallback=Val(Fallback.FAIL),
         )
         # Add some test media
         self.media = Media.objects.create(
@@ -65,6 +66,7 @@ class FilepathTestCase(TestCase):
         # Invalid, not a string
         self.source.media_format = 1
         self.assertEqual(self.source.get_example_media_format(), '')
+        # fmt: off
         # Check all expected keys validate
         self.source.media_format = 'test-{yyyymmdd}'
         self.assertEqual(self.source.get_example_media_format(),
@@ -129,6 +131,7 @@ class FilepathTestCase(TestCase):
         self.source.media_format = 'test-{hdr}'
         self.assertEqual(self.source.get_example_media_format(),
                          'test-hdr')
+        # fmt: on
 
     def test_documented_media_format_variables(self):
         # The "Available media name variables" table shown on the source
@@ -143,18 +146,23 @@ class FilepathTestCase(TestCase):
         for name in documented:
             with self.subTest(name=name):
                 self.source.media_format = f'test-{{{name}}}'
-                self.assertEqual(self.source.get_example_media_format(),
-                                 f'test-{example_dict[name]}')
+                self.assertEqual(
+                    self.source.get_example_media_format(), f'test-{example_dict[name]}'
+                )
 
     def test_media_filename(self):
         # Check child directories work
         self.source.media_format = '{yyyy}/{key}.{ext}'
-        self.assertEqual(self.media.directory_path,
-                         self.source.directory_path / '2017')
+        self.assertEqual(
+            self.media.directory_path,
+            self.source.directory_path / '2017',
+        )
         self.assertEqual(self.media.filename, '2017/mediakey.mkv')
         self.source.media_format = '{yyyy}/{yyyy_mm_dd}/{key}.{ext}'
-        self.assertEqual(self.media.directory_path,
-                         self.source.directory_path / '2017/2017-09-11')
+        self.assertEqual(
+            self.media.directory_path,
+            self.source.directory_path / '2017/2017-09-11',
+        )
         self.assertEqual(self.media.filename, '2017/2017-09-11/mediakey.mkv')
         # Check media specific media format keys work
         test_media = Media.objects.create(
@@ -171,15 +179,18 @@ class FilepathTestCase(TestCase):
             downloaded_container='mkv',
             downloaded_fps=30,
             downloaded_hdr=True,
-            downloaded_filesize=12345
+            downloaded_filesize=12345,
         )
         # Bypass media-file-exists on-save signal
         test_media.downloaded = True
-        self.source.media_format = ('{title}_{key}_{resolution}-{height}x{width}-'
-                                    '{acodec}-{vcodec}-{fps}fps-{hdr}.{ext}')
-        self.assertEqual(test_media.filename,
-                         ('no-fancy-stuff-title_test_720p-720x1280-opus'
-                          '-vp9-30fps-hdr.mkv'))
+        self.source.media_format = (
+            '{title}_{key}_{resolution}-{height}x{width}-'
+            '{acodec}-{vcodec}-{fps}fps-{hdr}.{ext}'
+        )
+        self.assertEqual(
+            test_media.filename,
+            'no-fancy-stuff-title_test_720p-720x1280-opus-vp9-30fps-hdr.mkv',
+        )
 
     def test_media_filename_without_downloaded_fps(self):
         downloaded_media = Media.objects.create(
@@ -206,6 +217,18 @@ class FilepathTestCase(TestCase):
                     downloaded_media.format_dict['format'],
                     '720p-vp9-opus',
                 )
+
+    def test_media_filename_cleans_uploader_and_playlist_title(self):
+        slash_metadata = json.loads(metadata)
+        slash_metadata['uploader'] = 'AC/DC'
+        slash_metadata['playlist_title'] = 'Live 24/7'
+        slash_media = Media.objects.create(
+            key='slashkey',
+            source=self.source,
+            metadata=json.dumps(slash_metadata),
+        )
+        self.source.media_format = '{uploader}_{playlist_title}_{key}.{ext}'
+        self.assertEqual(slash_media.filename, 'ACDC_Live 247_slashkey.mkv')
 
     def test_source_slugname(self):
         cases = (
@@ -240,7 +263,7 @@ class FilepathTestCase(TestCase):
         response = json.dumps({'subscriptions': [
             {'snippet': {'title': name, 'resourceId': {'channelId': f'UC{n}'}}}
             for n, name in enumerate(names)
-        ]}).encode()
+        ]}).encode()  # fmt: skip
         with patch('urllib.request.urlopen', return_value=BytesIO(response)):
             call_command(
                 'youtube-add-subscriptions',
@@ -248,8 +271,50 @@ class FilepathTestCase(TestCase):
                 stdout=StringIO(),
                 stderr=StringIO(),
             )
-        directories = Source.objects.filter(name__in=names).values_list('directory', flat=True)
+        directories = Source.objects.filter(name__in=names).values_list('directory', flat=True)  # fmt: skip
         self.assertCountEqual(directories, ('первый-канал', 'второй-канал'))
+
+    def test_add_subscriptions_deduplicates_names_and_directories(self):
+        existing = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL),
+            key='existingkey',
+            name='Existing',
+            directory='foo-and-bar',
+        )
+        titles = ('Foo & Bar', 'Foo and Bar', 'Foo and Bar', '🎬')
+        response = json.dumps({'subscriptions': [
+            {'snippet': {'title': title, 'resourceId': {'channelId': f'UCsub{n}'}}}
+            for n, title in enumerate(titles)
+        ]}).encode()  # fmt: skip
+        with patch('urllib.request.urlopen', return_value=BytesIO(response)):
+            call_command(
+                'youtube-add-subscriptions',
+                'https://example.com/subscriptions.json',
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+        subs = Source.objects.exclude(pk__in=(self.source.pk, existing.pk))
+        self.assertEqual(subs.count(), len(titles))
+        directories = list(subs.values_list('directory', flat=True))
+        self.assertTrue(all(directories))
+        self.assertEqual(len(set(directories)), len(titles))
+        self.assertNotIn('foo-and-bar', directories)
+        names = list(subs.values_list('name', flat=True))
+        self.assertEqual(len(set(names)), len(names))
+
+    def test_add_subscriptions_http_error(self):
+        error = HTTPError('https://example.com', 500, 'Server Error', {}, None)
+        with (
+            patch('urllib.request.urlopen', side_effect=error),
+            self.assertRaises(CommandError),
+        ):
+            call_command(
+                'youtube-add-subscriptions',
+                'https://example.com/subscriptions.json',
+                stdout=StringIO(),
+                stderr=StringIO(),
+            )
+        self.assertFalse(Source.objects.exclude(pk=self.source.pk).exists())
 
     def test_media_filename_truncates_to_filesystem_byte_limit(self):
         # Filesystems limit each name component to 255 bytes (issue #522).

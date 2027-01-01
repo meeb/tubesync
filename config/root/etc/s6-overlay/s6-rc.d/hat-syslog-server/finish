@@ -33,6 +33,9 @@ case "${ROW_RAW}" in
     (*) ROW_COUNT="${ROW_RAW}" ;;
 esac
 
+# Only compare plain numbers.
+[[ "${ROW_COUNT}" =~ ^[0-9]+$ ]] || ROW_COUNT=0
+
 if ! [[ "${ROW_COUNT:-0}" -gt "${DB_HIGH_SIZE}" ]]; then
     # Try to reclaim storage space after in-server archiving.
     SQLITE_TMPDIR="${DEST_DIR}" s6-setuidgid app sqlite3 "${DATABASE}" 'VACUUM;'

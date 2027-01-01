@@ -1,4 +1,4 @@
-#!/command/with-contenv python3
+#!/usr/bin/env -S /command/with-contenv python3 -E
 
 import contextlib
 import os

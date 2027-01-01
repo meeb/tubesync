@@ -1,3 +1,4 @@
+import ast
 from collections import namedtuple
 from typing import Any
 from django import forms
@@ -75,26 +76,12 @@ class CommaSepChoiceField(models.CharField):
 
     # Override these functions to prevent unwanted behaviors
     def to_python(self, value):
-        saved_value = None
-        arg_was_none = value is None
         if isinstance(value, CommaSepChoice):
             return value.selected_choices
-        if isinstance(value, list) and len(value) > 0 and value[0].startswith('CommaSepChoice('):
-            saved_value = value
-            value = ''.join(value)
         if isinstance(value, str) and value.startswith('CommaSepChoice('):
-            r = value.replace('CommaSepChoice(', 'dict(', 1)
-            try:
-                o = eval(r)
-            # ruff: ignore[BLE001,S110]
-            except Exception:
-                pass
-            else:
-                return o.get('selected_choices')
-        if arg_was_none:
-            value = None
-        elif saved_value is not None:
-            value = saved_value
+            selected_choices = self._parse_legacy_text(value)
+            if selected_choices is not None:
+                return selected_choices
         self.log.debug(f'CommaSepChoiceField: to_python: was called with: {value!r}')
         return value
 
@@ -184,6 +171,40 @@ class CommaSepChoiceField(models.CharField):
         return self.__class__._tuple___str__(data)
 
     # extra functions not used by any parent classes
+    @staticmethod
+    def _parse_legacy_text(text):
+        """
+            Older versions wrote `CommaSepChoice(..., selected_choices=[...], ...)`
+            in the output from `dumpdata`, so `loaddata` may still need to read it.
+
+            Returns the list of selected choices, or None when the text is
+            anything other than that call with a literal list of strings.
+        """
+        try:
+            node = ast.parse(text, mode='eval').body
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and 'CommaSepChoice' == node.func.id
+            ):
+                return None
+            keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+            selected_choices = ast.literal_eval(keywords['selected_choices'])
+        except (
+            KeyError,
+            MemoryError,
+            RecursionError,
+            SyntaxError,
+            TypeError,
+            ValueError,
+        ):
+            return None
+        if not isinstance(selected_choices, list):
+            return None
+        if not all(isinstance(choice, str) for choice in selected_choices):
+            return None
+        return selected_choices
+
     @staticmethod
     def _tuple___str__(data):
         if not isinstance(data, CommaSepChoice):

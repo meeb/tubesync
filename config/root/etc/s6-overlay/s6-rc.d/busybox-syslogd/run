@@ -7,7 +7,7 @@ install_pkg() {
 set -e
 cd /
 
-install -d -o root -g app -m 0750 /run/app/log
+install -d -o root -g app -m 0750 /run/syslog
 
 command -v busybox >/dev/null || install_pkg
 
@@ -15,8 +15,8 @@ HOST=127.0.0.1
 PORT=6514
 export HOST PORT
 
-config='/run/app/log/.syslog.conf'
-logfile='/run/app/log/messages'
+config='/run/syslog/.syslog.conf'
+logfile='/run/syslog/messages'
 
 : >| "${config}"
 

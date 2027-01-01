@@ -1,17 +1,23 @@
+import json
 import logging
+
 from datetime import datetime
 from xml.etree import ElementTree
+
 from django.conf import settings
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
-from sync.models import Source, Media
-from sync.filtering import filter_media
+
+from common.utils import mkdir_p
 from sync.choices import (
     Val, Fallback, SourceResolution,
     YouTube_AudioCodec, YouTube_VideoCodec,
     YouTube_SourceType,
 )
+from sync.filtering import filter_media
+from sync.models import Source, Media
+from sync.utils import delete_file, write_text_file
 
 from .fixtures import all_test_metadata
 
@@ -62,6 +68,23 @@ class MediaTestCase(TestCase):
             self.assertEqual(expected_node.attrib, nfo_node.attrib)
             self.assertEqual(expected_node.tag, nfo_node.tag)
             self.assertEqual(expected_node.text, nfo_node.text)
+
+    def test_nfo_runtime_is_in_minutes(self):
+        for duration, expected in (
+            (None, None),
+            (0, None),
+            (29, None),
+            (30, '1'),
+            (59, '1'),
+            (89, '1'),
+            (90, '2'),
+            (401.0, '7'),
+            (90000, '1500'),
+        ):
+            with self.subTest(duration=duration):
+                self.media.duration = duration
+                nfo_tree = ElementTree.fromstring(self.media.nfoxml)
+                self.assertEqual(expected, nfo_tree.findtext('runtime'))
 
     def test_failed_format_removes_stored_formats(self):
         self.media.ingest_metadata({
@@ -308,3 +331,119 @@ class TVShowNFOTestCase(TestCase):
         nfo_tree = ElementTree.fromstring(self.nfo_path.read_text())
         self.assertEqual(nfo_tree.find('title').text, 'Tom & Jerry <Official>')
         self.assertEqual(nfo_tree.find('studio').text, 'Q&A Channel')
+
+
+class ImportExistingMediaTestCase(TestCase):
+
+    def setUp(self):
+        # Disable general logging for test case
+        logging.disable(logging.CRITICAL)
+        self.source = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL),
+            key='importkey',
+            name='importname',
+            directory='importdirectory',
+        )
+        self.media = Media.objects.create(key='mediakey', source=self.source)
+        # Saving media without metadata marks it as skipped
+        Media.objects.filter(pk=self.media.pk).update(skip=False)
+        mkdir_p(self.source.directory_path)
+        self.addCleanup(self.source.directory_path.rmdir)
+
+    def test_import_hdr10_media(self):
+        video = self.source.directory_path / 'video [mediakey].mkv'
+        video.touch()
+        self.addCleanup(video.unlink, missing_ok=True)
+        info = dict(id='mediakey', dynamic_range='HDR10')
+        info_json_path = video.with_suffix('.info.json')
+        write_text_file(info_json_path, json.dumps(info))
+        self.addCleanup(info_json_path.unlink, missing_ok=True)
+        call_command('import-existing-media')
+        self.media.refresh_from_db()
+        self.assertTrue(self.media.downloaded)
+        self.assertTrue(self.media.downloaded_hdr)
+        self.assertIsNone(delete_file(info_json_path))
+        self.assertIsNone(delete_file(video))
+
+
+class OtherMediaFilesTestCase(TestCase):
+
+    def setUp(self):
+        # Disable general logging for test case
+        logging.disable(logging.CRITICAL)
+        self.source = Source.objects.create(
+            source_type=Val(YouTube_SourceType.CHANNEL),
+            key='fileskey',
+            name='filesname',
+            directory='filesdirectory',
+            media_format='{title_full}.{ext}',
+            delete_files_on_disk=True,
+        )
+        self.media = Media.objects.create(key='mediakey', source=self.source)
+        mkdir_p(self.source.directory_path)
+        self.addCleanup(self.source.directory_path.rmdir)
+
+    def create_files(self, *names):
+        for name in names:
+            path = self.source.directory_path / name
+            path.touch()
+            self.addCleanup(path.unlink, missing_ok=True)
+
+    def set_downloaded(self, filename):
+        media_file = str(self.source.type_directory_path / filename)
+        Media.objects.filter(pk=self.media.pk).update(
+            title='Intro', downloaded=True, media_file=media_file,
+        )
+        self.media.refresh_from_db()
+
+    def file_names(self):
+        return sorted(path.name for path in self.source.directory_path.iterdir())
+
+    def create_other_media(self, stem):
+        names = (f'{stem}.mkv', f'{stem}.en.vtt', f'{stem}-poster.jpg')
+        self.create_files(*names)
+        Media.objects.create(
+            key='otherkey', source=self.source,
+            media_file=str(self.source.type_directory_path / names[0]),
+        )
+        return names
+
+    def test_rename_keeps_files_of_media_with_dotted_name(self):
+        other = self.create_other_media('Part 1.5')
+        self.create_files('Part 1.mkv', 'Part 1.en.vtt')
+        renamed = ('Intro.mkv', 'Intro.en.vtt')
+        for name in (*renamed, 'Intro.5.mkv', 'Intro.5.en.vtt', 'Intro.5-poster.jpg'):
+            self.addCleanup((self.source.directory_path / name).unlink, missing_ok=True)
+        self.set_downloaded('Part 1.mkv')
+        self.media.rename_files()
+        self.assertEqual(self.file_names(), sorted((*renamed, *other)))
+
+    def test_delete_keeps_files_of_media_with_dotted_name(self):
+        other = self.create_other_media('Part 1.5')
+        self.create_files('Part 1.mkv', 'Part 1.en.vtt', 'Part 1.nfo')
+        self.set_downloaded('Part 1.mkv')
+        self.media.delete()
+        self.assertEqual(self.file_names(), sorted(other))
+
+    def test_rename_keeps_files_of_media_with_longer_name(self):
+        other = self.create_other_media('Part 10')
+        self.create_files('Part 1.mkv', 'Part 1.en.vtt', 'Part 1-poster.jpg')
+        renamed = ('Intro.mkv', 'Intro.en.vtt', 'Intro-poster.jpg')
+        for name in (*renamed, 'Intro0.mkv', 'Intro0.en.vtt', 'Intro0-poster.jpg'):
+            self.addCleanup((self.source.directory_path / name).unlink, missing_ok=True)
+        self.set_downloaded('Part 1.mkv')
+        self.media.rename_files()
+        self.assertEqual(self.file_names(), sorted((*renamed, *other)))
+
+    def test_delete_keeps_files_of_media_with_longer_name(self):
+        other = self.create_other_media('Part 10')
+        trickplay = self.source.directory_path / 'Part 1.trickplay'
+        trickplay.mkdir()
+        self.create_files(
+            'Part 1.mkv', 'Part 1.nfo', 'Part 1.info.json', 'Part 1.jpg',
+            'Part 1.en.vtt', 'Part 1.vtt', 'Part 1-poster.jpg',
+            'Part 1-poster.webp', 'Part 1.trickplay/0.jpg',
+        )
+        self.set_downloaded('Part 1.mkv')
+        self.media.delete()
+        self.assertEqual(self.file_names(), sorted(other))

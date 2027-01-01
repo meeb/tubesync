@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -E
 '''
 
     Perform an HTTP request to a URL and exit with an exit code of 1 if the
@@ -215,6 +215,7 @@ if '__main__' == __name__:
         if os.path.exists(lf):
             latest_version = exists_read(vf, '').strip()
             cmd = [
+                '/command/s6-setuidgid', 'app',
                 '/usr/bin/env', 'python3', '/app/manage.py', 'stop-queue',
                 '--installed', yt_dlp_version,
                 '--latest', latest_version,

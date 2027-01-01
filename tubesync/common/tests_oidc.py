@@ -7,6 +7,8 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 import requests
 from django.conf import settings
+from django.contrib import auth
+from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -29,6 +31,7 @@ OIDC_SETTINGS = {
     'OIDC_ISSUER': ISSUER,
     'OIDC_CLIENT_ID': CLIENT_ID,
     'OIDC_CLIENT_SECRET': CLIENT_SECRET,
+    'OIDC_ADMIN_SUBJECTS': (),
     'OIDC_ALLOWED_SUBJECTS': (),
     'OIDC_CA_FILE': None,
     'OIDC_PUBLIC_URL': '',
@@ -400,6 +403,130 @@ class OIDCCallbackTestCase(OIDCTestCase):
                 )
         with override_settings(OIDC_ALLOWED_SUBJECTS=(SUBJECT,)):
             self.assertEqual(self.client.get('/sources').status_code, HTTPStatus.OK)
+
+
+class OIDCAdminTestCase(OIDCTestCase):
+    def assertAdmin(self, **extra):
+        self.assertEqual(self.client.get('/admin/', **extra).status_code, HTTPStatus.OK)
+
+    def assertNotAdmin(self, **extra):
+        # The login form of the admin, not the provider
+        self.assertRedirects(
+            self.client.get('/admin/', **extra),
+            '/admin/login/?next=/admin/',
+            fetch_redirect_response=False,
+        )
+
+    def test_nobody_is_an_admin_by_default(self):
+        self.sign_in()
+        self.assertNotAdmin()
+        self.assertFalse(get_user_model().objects.exists())
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=('someone-else',))
+    def test_other_subjects_are_not_admins(self):
+        self.sign_in()
+        self.assertEqual(self.client.get('/sources').status_code, HTTPStatus.OK)
+        self.assertNotAdmin()
+        self.assertFalse(get_user_model().objects.exists())
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_sign_in(self):
+        response = self.sign_in('/admin/')
+        self.assertRedirects(response, '/admin/')
+        self.assertContains(self.client.get('/admin/'), SUBJECT)
+        self.assertEqual(self.client.get('/sources').status_code, HTTPStatus.OK)
+        user = get_user_model().objects.get()
+        self.assertFalse(user.has_usable_password())
+        self.assertLessEqual(
+            self.client.session.get_expiry_age(), settings.OIDC_SESSION_AGE
+        )
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_the_account_is_reused(self):
+        self.sign_in()
+        self.client.post('/oidc/logout')
+        self.sign_in()
+        self.assertAdmin()
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_sign_out(self):
+        self.sign_in()
+        self.client.post('/oidc/logout')
+        response = self.client.get('/admin/')
+        self.assertTrue(response.url.startswith('/oidc/login?'))
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_changes_made_in_the_admin_are_kept(self):
+        self.sign_in()
+        users = get_user_model().objects
+        for change in ({'is_staff': False}, {'is_staff': True, 'is_active': False}):
+            with self.subTest(change=change):
+                users.update(**change)
+                self.assertNotAdmin()
+                self.client.post('/oidc/logout')
+                self.sign_in()
+                self.assertNotAdmin()
+        # An account that is not active is not even signed in
+        self.assertNotIn(auth.SESSION_KEY, self.client.session)
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_configuration_changes_apply_to_existing_sessions(self):
+        self.sign_in()
+        self.assertAdmin()
+        with override_settings(OIDC_ADMIN_SUBJECTS=()):
+            self.assertNotAdmin()
+            self.assertEqual(self.client.get('/sources').status_code, HTTPStatus.OK)
+        # The basic authentication gets past the login that these would require
+        basic = {'BASICAUTH_DISABLE': False, 'BASICAUTH_USERS': {'user': 'pass'}}
+        changes = (
+            {'OIDC_ISSUER': ''},
+            {'OIDC_ALLOWED_SUBJECTS': ('someone-else',)},
+            {'OIDC_ISSUER': 'https://other.example.com'},
+        )
+        for change in changes:
+            with self.subTest(change=change), override_settings(**basic, **change):
+                self.assertNotAdmin(HTTP_AUTHORIZATION=BASIC_AUTH)
+        self.assertAdmin()
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_another_subject_does_not_inherit_the_admin(self):
+        first = self.start_login()
+        first_nonce = self.provider.nonce
+        second = self.start_login()
+        second_nonce = self.provider.nonce
+        self.provider.nonce = first_nonce
+        self.finish_login(first)
+        self.assertAdmin()
+        self.provider.nonce = second_nonce
+        self.provider.claims = {'sub': 'someone-else'}
+        self.finish_login(second)
+        self.assertEqual(self.client.get('/sources').status_code, HTTPStatus.OK)
+        self.assertNotAdmin()
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_password_login_is_unchanged(self):
+        get_user_model().objects.create_superuser('local', password='local-password')
+        self.provider.claims = {'sub': 'someone-else'}
+        self.sign_in()
+        self.assertNotAdmin()
+        login = {'username': 'local', 'password': 'local-password'}
+        response = self.client.post('/admin/login/?next=/admin/', login)
+        self.assertRedirects(response, '/admin/')
+
+    @override_settings(OIDC_ADMIN_SUBJECTS=(SUBJECT,))
+    def test_the_account_has_no_password_login(self):
+        self.sign_in()
+        username = get_user_model().objects.get().get_username()
+        self.client.post('/oidc/logout')
+        self.provider.claims = {'sub': 'someone-else'}
+        self.sign_in()
+        for password in ('', '!', SUBJECT):
+            with self.subTest(password=password):
+                self.client.post(
+                    '/admin/login/', {'username': username, 'password': password}
+                )
+                self.assertNotAdmin()
 
 
 class OIDCLogoutTestCase(OIDCTestCase):

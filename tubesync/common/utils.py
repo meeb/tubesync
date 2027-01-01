@@ -8,13 +8,19 @@ import os
 import pstats
 import string
 import time
-from django.core.exceptions import ImproperlyConfigured
-from django.core.paginator import Paginator
+
+from collections import defaultdict
 from functools import partial
 from itertools import chain
 from operator import attrgetter, itemgetter
 from pathlib import Path
-from urllib.parse import unquote, urlunsplit, urlencode, urlparse
+from urllib.parse import (
+    unquote, urlencode, urlsplit, urlunsplit,
+)  # fmt: skip
+
+from django.core.exceptions import ImproperlyConfigured
+from django.core.paginator import Paginator
+
 from .errors import DatabaseConnectionError, QuerySetEmptyError
 
 
@@ -184,103 +190,116 @@ def validate_oidc_settings(issuer, client_id, client_secret, /):
         raise ImproperlyConfigured('The OpenID Connect issuer must use https://')
 
 
-def parse_database_connection_string(database_connection_string):
-    '''
-        Parses a connection string in a URL style format, such as:
-            postgresql://tubesync:password@localhost:5432/tubesync
-            mysql://someuser:somepassword@localhost:3306/tubesync
-        into a Django-compatible settings.DATABASES dict format. 
-    '''
-    valid_drivers = ('postgresql', 'mysql')
-    default_ports = {
-        'postgresql': 5432,
-        'mysql': 3306,
-    }
-    django_backends = {
-        'postgresql': 'django.db.backends.postgresql',
-        'mysql': 'django.db.backends.mysql',
-    }
-    backend_options = {
-        'postgresql': dict(pool={
-            'max_size': 10, # default: None (static min_size pool)
-            'min_size': 3, # default: 4
-            'num_workers': 2, # default: 3
-            'timeout': 180, # default: 30
-        }),
-        'mysql': {
-            'charset': 'utf8mb4',
-        }
-    }
-    db_overrides = {
-        'mysql': {
-            'CONN_MAX_AGE': 300,
-        },
-        'postgresql': dict(),
-    }
+def parse_database_connection_string(database_connection_string: str):
+    """
+    Parses a connection string in a URL style format, such as:
+        postgresql://tubesync:password@localhost:5432/tubesync
+        mysql://someuser:somepassword@localhost:3306/tubesync
+    into a Django-compatible settings.DATABASES dict format. 
+    """
+    django_backends = dict(
+        postgresql='django.db.backends.postgresql',
+        mysql='django.db.backends.mysql',
+    )
+    backend_options = defaultdict(dict)
+    backend_options['postgresql'].update(dict(
+        pool=dict(
+            max_size=10, # default: None (static min_size pool)
+            min_size=1, # default: 4
+            num_workers=2, # default: 3
+            timeout=180, # default: 30
+        ),
+    ))
+    backend_options['mysql'].update(dict(
+        charset='utf8mb4',
+    ))
+    db_overrides = defaultdict(dict)
+    db_overrides['mysql'].update(dict(
+        CONN_MAX_AGE=300,
+    ))
+    default_ports = defaultdict(int)
+    default_ports['mysql'] = 3306
+    default_ports['postgresql'] = 5432
+
     try:
-        parts = urlparse(str(database_connection_string))
+        split_url = urlsplit(str(database_connection_string), allow_fragments=False)
     except Exception as e:
-        raise DatabaseConnectionError(f'Failed to parse "{database_connection_string}" '
-                                      f'as a database connection string: {e}') from e
-    driver = parts.scheme
-    user_pass_host_port = parts.netloc
-    database = parts.path.removeprefix('/')
-    if driver not in valid_drivers:
-        raise DatabaseConnectionError(f'Database connection string '
-                                      f'"{database_connection_string}" specified an '
-                                      f'invalid driver, must be one of {valid_drivers}')
-    django_driver = django_backends.get(driver)
-    host_parts = user_pass_host_port.split('@')
-    user_pass_parts = host_parts[0].split(':')
-    if len(host_parts) != 2 or len(user_pass_parts) != 2:
-        raise DatabaseConnectionError('Database connection string netloc must be in '
-                                      'the format of user:pass@host')
-    # user_pass never used
-    # ruff: ignore[RUF059]
-    user_pass, host_port = host_parts
+        raise DatabaseConnectionError(
+            f'Failed to parse {database_connection_string!r} '
+            f'as a database connection string: {e}'
+        ) from e
+
+    driver = split_url.scheme
+    engine = django_backends.get(driver, None)
+    if engine is None:
+        raise DatabaseConnectionError(
+            f'Database connection string '
+            f'"{database_connection_string}" specified an '
+            f'invalid driver, must be one of {tuple(django_backends)}'
+        )
+
+    # urlsplit parses the authority and credentials, including encoded
+    # delimiters in the username or password.
+    if (
+        split_url.username is None
+        or split_url.password is None
+        or split_url.hostname is None
+    ):
+        raise DatabaseConnectionError(
+            'Database connection string netloc must be in '
+            'the format of user:pass@host'
+        )
+
     # Reserved characters (such as '@' or ':') must be percent-encoded
-    username, password = map(unquote, user_pass_parts)
-    host_port_parts = host_port.split(':')
-    if len(host_port_parts) == 1:
-        # No port number, assign a default port
-        hostname = host_port_parts[0]
-        port = default_ports.get(driver)
-    elif len(host_port_parts) == 2:
-        # Host name and port number
-        hostname, port = host_port_parts
-        try:
-            port = int(port)
-        except (ValueError, TypeError) as e:
-            raise DatabaseConnectionError(f'Database connection string contained an '
-                                          f'invalid port, ports must be integers: '
-                                          f'{e}') from e
-        if not (0 < port < (2**16)):
-            raise DatabaseConnectionError(f'Database connection string contained an '
-                                          f'invalid port, ports must be between 1 and '
-                                          f'65535, got {port}')
-    else:
-        # Malformed
-        raise DatabaseConnectionError('Database connection host must be a hostname or '
-                                      'a hostname:port combination')
+    username = unquote(split_url.username)
+    password = unquote(split_url.password)
+    hostname = split_url.hostname
+
+    try:
+        port = split_url.port
+    except ValueError as exc:
+        raise DatabaseConnectionError(
+            'Database connection string contained an invalid port, '
+            f'ports must be integers: {exc}'
+        ) from exc
+    try:
+        if port is None:
+            port = split_url._replace(
+                netloc=f'{split_url.netloc}:{default_ports[driver]}'
+            ).port
+        if not (0 < port < 2**16):
+            raise ValueError('Port out of range')
+    except ValueError as exc:
+        raise DatabaseConnectionError(
+            'Database connection string contained an invalid port, '
+            f'ports must be between 1 and 65535, got {port or default_ports[driver]}'
+        ) from exc
+
+    database = split_url.path.removeprefix('/')
     if not database:
-        raise DatabaseConnectionError('Database connection string path must be a '
-                                      'string in the format of /databasename')    
+        raise DatabaseConnectionError(
+            'Database connection string path must be a '
+            'string in the format of /databasename'
+        )    
     if '/' in database:
-        raise DatabaseConnectionError(f'Database connection string path can only '
-                                      f'contain a single string name, got: {database}')
-    db_dict = {
-        'DRIVER': driver,
-        'ENGINE': django_driver,
-        'NAME': database,
-        'USER': username,
-        'PASSWORD': password,
-        'HOST': hostname,
-        'PORT': port,
-        'CONN_HEALTH_CHECKS': True,
-        'CONN_MAX_AGE': 0,
-        'OPTIONS': backend_options.get(driver),
-    }
-    db_dict.update(db_overrides.get(driver))
+        raise DatabaseConnectionError(
+            f'Database connection string path can only '
+            f'contain a single string name, got: {database}'
+        )
+
+    db_dict = dict(
+        DRIVER=driver,
+        ENGINE=engine,
+        USER=username,
+        PASSWORD=password,
+        HOST=hostname,
+        PORT=port,
+        NAME=database,
+        CONN_HEALTH_CHECKS=True,
+        CONN_MAX_AGE=0,
+        OPTIONS=backend_options[driver],
+    )
+    db_dict.update(db_overrides[driver])
 
     return db_dict
 

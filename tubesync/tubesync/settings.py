@@ -11,7 +11,7 @@ CONFIG_BASE_DIR = BASE_DIR
 DOWNLOADS_BASE_DIR = BASE_DIR
 
 
-VERSION = '0.20.1'
+VERSION = '0.20.2'
 DEBUG = 'true' == getenv('TUBESYNC_DEBUG').strip().lower()
 ALLOWED_HOSTS = []
 # This is not ever meant to be a public web interface so this isn't too critical
@@ -310,6 +310,12 @@ DATABASES = {}
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
 
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    'common.backends.OIDCAdminBackend',
+]
+
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
@@ -368,6 +374,7 @@ OIDC_ISSUER = ''                            # Exactly as published by the provid
 OIDC_CLIENT_ID = ''
 OIDC_CLIENT_SECRET = ''
 OIDC_ALLOWED_SUBJECTS = ()                  # 'sub' claims to accept (empty for no limit)
+OIDC_ADMIN_SUBJECTS = ()                    # 'sub' claims to sign in to the Django admin
 OIDC_CA_FILE = None                         # PEM file, when the provider has a private CA
 OIDC_PUBLIC_URL = ''                        # Detected from the request when empty
 OIDC_SESSION_AGE = 8*(60*60)                # Seconds until the provider is asked again
