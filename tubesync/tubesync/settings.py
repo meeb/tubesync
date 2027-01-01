@@ -1,6 +1,6 @@
 from django import VERSION as DJANGO_VERSION
 from pathlib import Path
-from common.huey import sqlite_tasks
+from common.huey import hueystore_tasks, sqlite_tasks
 from common.logs import level_from_environment, syslog
 from common.utils import getenv, validate_oidc_settings
 from sync.choices import TaskQueue
@@ -64,10 +64,8 @@ TASKS = {
         },
     },
 }
-
-# Used by TASKS 'huey' backend
-HUEY = sqlite_tasks('tasks', thread=True, workers=0)
-HUEY['consumer']['verbose'] = True if DEBUG else None
+TASKS_HUEY_THREAD = True
+TASKS_HUEY_WORKERS = 0
 
 DJANGO_HUEY = {
     'default': TaskQueue.LIMIT.value,
@@ -504,12 +502,15 @@ except:
 # Tasks scheduled with `background_task` need a chance to finish
 MAX_RUN_TIME = max(600, MAX_RUN_TIME)
 
-_using_djhuey_stats = (
-    'huey.contrib.djhuey.stats' in INSTALLED_APPS and
-    'HUEY' in locals() and
-    'connection' in HUEY
+# Used by TASKS 'huey' backend
+HUEY = hueystore_tasks(
+    'tasks', thread=TASKS_HUEY_THREAD, workers=TASKS_HUEY_WORKERS,
+    completed_tasks_days_to_keep=COMPLETED_TASKS_DAYS_TO_KEEP,
+    max_run_time=MAX_RUN_TIME,
 )  # fmt: skip
-if _using_djhuey_stats:
+HUEY['consumer']['verbose'] = True if DEBUG else None
+
+if 'huey.contrib.djhuey.stats' in INSTALLED_APPS:
     HUEY_STATS = {
         'retention_hours': (24) * COMPLETED_TASKS_DAYS_TO_KEEP,  # default: 48
         'max_events': 100_000,  # default: 2000
