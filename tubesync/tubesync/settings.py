@@ -507,24 +507,31 @@ MAX_RUN_TIME = max(600, MAX_RUN_TIME)
 _using_djhuey_stats = (
     'huey.contrib.djhuey.stats' in INSTALLED_APPS and
     'HUEY' in locals() and
-    'connection' in HUEY and
-    HUEY['connection'].get('filename')
+    'connection' in HUEY
 )  # fmt: skip
 if _using_djhuey_stats:
-    # Coordination the SQLite settings with stats
-    HUEY['connection']['fsync'] = False
-    HUEY['connection']['journal_mode'] = 'WAL'
-    HUEY['connection']['timeout'] = 5
     HUEY_STATS = {
-        'filename': HUEY['connection']['filename'],
         'retention_hours': (24) * COMPLETED_TASKS_DAYS_TO_KEEP,  # default: 48
         'max_events': 100_000,  # default: 2000
         'inflight_hours': max(1, MAX_RUN_TIME // (60*60)),  # default: 6
         'capture_args': True,  # default: False
-        'create_tables': True,  # default: True
         'flush_interval': 1,  # default: 0.5
         'flush_max': 1000,  # default: 200
     }
+    _db_filename = HUEY['connection'].get('filename', None)
+    if _db_filename is None:
+        HUEY_STATS['backend'] = 'hueystore'
+    else:
+        HUEY_STATS.update({
+            'filename': _db_filename,
+            'create_tables': True,  # default: True
+        })
+        # Coordination the SQLite settings with stats
+        HUEY['connection'].update({
+            'fsync': False,
+            'journal_mode': 'WAL',
+            'timeout': 5,
+        })
 
 DOWNLOAD_MEDIA_DELAY = 1 + round(MAX_RUN_TIME / 100)
 
