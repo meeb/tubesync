@@ -26,9 +26,9 @@ from django.tasks import TaskResultStatus, task as django_task
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django_huey import lock_task as huey_lock_task, task as huey_task
-from django_huey import db_periodic_task, db_task, signal as huey_signal
+from django_huey import db_task, signal as huey_signal
 from huey import crontab as huey_crontab, signals as huey_signals
-from huey.contrib.djhuey import HUEY
+from huey.contrib.djhuey import HUEY, db_periodic_task
 from huey.exceptions import (
     CancelExecution, RateLimitExceeded, RetryTask, TaskLockedException
 )
@@ -298,7 +298,6 @@ def update_model(instance, **kwargs):
     huey_crontab(minute=11, strict=True,),
     priority=0,
     expires=5*60,
-    queue=Val(TaskQueue.NET),
 )
 def retry_long_running_tasks():
     max_run_time = getattr(settings, 'MAX_RUN_TIME', 3600)
@@ -312,7 +311,6 @@ def retry_long_running_tasks():
     huey_crontab(minute=29, strict=True,),
     priority=10,
     expires=10*60,
-    queue=Val(TaskQueue.DB),
 )
 def delete_deleted_sources():
     result = cleanup_huey_storage.enqueue()
@@ -335,7 +333,6 @@ def delete_deleted_sources():
     huey_crontab(minute=40, strict=True,),
     priority=100,
     expires=15*60,
-    queue=Val(TaskQueue.DB),
 )
 def upcoming_media():
     qs = Media.objects.filter(
@@ -357,7 +354,6 @@ def upcoming_media():
     huey_crontab(minute=59, strict=True,),
     priority=100,
     expires=30*60,
-    queue=Val(TaskQueue.DB),
 )
 def schedule_indexing():
     now = timezone.now()
@@ -410,7 +406,6 @@ def schedule_indexing():
     huey_crontab(minute='*/12', strict=True,),
     priority=0,
     expires=5*60,
-    queue=Val(TaskQueue.NET),
 )
 def requeue_db_locked_tasks():
     from sqlite3 import OperationalError
