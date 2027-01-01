@@ -442,6 +442,72 @@ def h_q_reset_tasks(q, /, *, maint_func=None):
     return maint_result
 
 
+def hueystore_tasks(
+    key, /,
+    prefix=None, thread=None, workers=None, *,
+    completed_tasks_days_to_keep=None,
+    inflight_hours=None,
+    lease_timeout=None,
+    max_run_time=None,
+    result_ttl=None,
+    retention_hours=None,
+):  # fmt: skip
+    name = f"huey{('_' + prefix) if prefix else ''}_{key}"
+    thread = thread is True
+    try:
+        workers = int(workers)
+    except TypeError:
+        workers = 2
+    finally:
+        if 0 >= workers:
+            workers = max(2, get_usable_cpu_count() // 2)
+        elif 1 == workers:
+            thread = False
+    if lease_timeout is None:
+        if max_run_time:
+            lease_timeout = max_run_time
+        else:
+            lease_timeout = (60*60) * (inflight_hours or 6)
+    if result_ttl is None:
+        if retention_hours:
+            result_ttl = (60*60) * retention_hours
+        else:
+            result_ttl = (60*60*24) * (completed_tasks_days_to_keep or 2)
+    return dict(
+        huey_class='huey.contrib.hueystore.HueyStoreHuey',
+        name=name,
+        immediate=False,
+        results=True,
+        store_none=False,
+        utc=True,
+        compression=True,
+        connection=dict(
+            acks=True,
+            blocking=True,
+            lease_timeout=max(1*60*60, lease_timeout),
+            host='127.0.0.1',
+            max_connections=100,
+            result_ttl=max(2*60*60, result_ttl),
+        ),
+        consumer=dict(
+            workers=workers if thread else 1,
+            worker_type='thread' if thread else 'process',
+            max_delay=29.0,
+            max_tasks=1_000,
+            check_worker_health=True,
+            health_check_interval=30.0,
+            flush_locks=True,
+            scheduler_interval=10,
+            simple_log=False,
+            # verbose has three positions:
+            # DEBUG: True
+            # INFO: None
+            # WARNING: False
+            verbose=False,
+        ),
+    )
+
+
 def sqlite_tasks(key, /, prefix=None, thread=None, workers=None, *, tasks_dir=None):
     name = f"huey{('_' + prefix) if prefix else ''}_{key}"
     tasks_dir = tasks_dir or '/config/tasks'
