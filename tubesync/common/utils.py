@@ -406,7 +406,6 @@ def truncate_filename(filename: str, *, max_bytes=216, encoding='utf-8') -> str:
 
 
 def seconds_to_timestr(seconds):
-    seconds = seconds % (24 * 3600)
     hour = seconds // 3600
     seconds %= 3600
     minutes = seconds // 60
