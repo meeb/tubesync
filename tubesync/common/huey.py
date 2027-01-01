@@ -11,11 +11,12 @@ from functools import partial
 from pathlib import Path
 
 from huey import (
-    Huey as huey_Huey,
+    Huey,
     signals,
     utils,
 )
 from huey.api import Task, TaskLock
+from huey.contrib.hueystore import HueyStoreStorage
 from huey.exceptions import TaskLockedException
 from huey.storage import SqliteStorage as huey_SqliteStorage
 
@@ -199,11 +200,21 @@ class SqliteStorage(huey_SqliteStorage):
                 )
 
 
-class Huey(huey_Huey):
+class HueyStoreHuey(Huey):
+    storage_class = HueyStoreStorage
+
+    def create_consumer(self, **options):
+        consumer = super().create_consumer(**options)
+        suffix = f'worker.{consumer.worker_type}'
+        consumer._logger = consumer._logger.getChild(suffix)
+        return consumer
+
+
+class SqliteHuey(Huey):
+    storage_class = SqliteStorage
+
     def _emit(self, signal, task, *args, **kwargs):
-        from huey.contrib.djhuey import HUEY
-        if self is not HUEY:
-            kwargs['huey'] = self
+        kwargs['huey'] = self
         super()._emit(signal, task, *args, **kwargs)
 
     def create_consumer(self, **options):
@@ -270,10 +281,6 @@ class Huey(huey_Huey):
                 datetime_to_timestamp(task_obj.eta, integer=False),
             ).astimezone(tz=datetime.timezone.utc)
         return scheduled_at
-
-
-class SqliteHuey(Huey):
-    storage_class = SqliteStorage
 
 
 def delay_to_eta(delay, /):
@@ -474,7 +481,7 @@ def hueystore_tasks(
         else:
             result_ttl = (60*60*24) * (completed_tasks_days_to_keep or 2)
     return dict(
-        huey_class='huey.contrib.hueystore.HueyStoreHuey',
+        huey_class='common.huey.HueyStoreHuey',
         name=name,
         immediate=False,
         results=True,
