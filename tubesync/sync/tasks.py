@@ -25,10 +25,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.tasks import TaskResultStatus, task as django_task
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from django_huey import lock_task as huey_lock_task, task as huey_task
+from django_huey import lock_task as huey_lock_task
 from django_huey import db_task, signal as huey_signal
 from huey import crontab as huey_crontab, signals as huey_signals
-from huey.contrib.djhuey import HUEY, db_periodic_task
+from huey.contrib.djhuey import HUEY, db_periodic_task, task as huey_task
 from huey.exceptions import (
     CancelExecution, RateLimitExceeded, RetryTask, TaskLockedException
 )
@@ -1580,7 +1580,7 @@ def rescan_media_server(mediaserver_id):
     mediaserver.update()
 
 
-@huey_task(delay=settings.MAX_RUN_TIME, expires=3600, priority=20, queue=Val(TaskQueue.NET))
+@huey_task(delay=settings.MAX_RUN_TIME, expires=3600, priority=20)
 def terminate_queue_worker(media_id, worker_pid, queue, log_message):
     proc_cmdline_path = Path(f'/proc/{worker_pid}/cmdline')
     try:
