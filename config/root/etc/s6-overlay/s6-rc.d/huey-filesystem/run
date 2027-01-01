@@ -2,4 +2,4 @@
 
 exec nice -n "${TUBESYNC_NICE:-1}" s6-setuidgid app \
     /usr/bin/python3 /app/manage.py djangohuey \
-    --queue filesystem
+    --no-periodic --workers 1 --queue filesystem

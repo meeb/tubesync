@@ -148,6 +148,13 @@ jobs:
         ports:
           - 127.0.0.1:6514:6514/tcp
           - 127.0.0.1:6514:6514/udp
+      hueystore:
+        image: ghcr.io/coleifer/hueystore
+        command: -debug -memory
+        ports:
+          - 127.0.0.1:6377:6377/tcp
+        volumes:
+          - /data
     steps:
       - uses: actions/checkout@v7
       - name: Install Python ${{ matrix.python-version }}
