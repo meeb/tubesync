@@ -90,7 +90,7 @@ class MediaAdminBulkActionsTestCase(TestCase):
     def test_save_media_tasks_not_queued_by_default(self):
         queryset = Media.objects.filter(source=self.source)
 
-        with patch('sync.admin.save_media') as mock_save_media:
+        with patch('sync.tasks.save_media') as mock_save_media:
             self.model_admin.enable_skip(self.request, queryset)
 
         mock_save_media.map.assert_not_called()
@@ -99,7 +99,7 @@ class MediaAdminBulkActionsTestCase(TestCase):
     def test_save_media_tasks_queued_when_enabled(self):
         queryset = Media.objects.filter(source=self.source)
 
-        with patch('sync.admin.save_media') as mock_save_media:
+        with patch('sync.tasks.save_media') as mock_save_media:
             self.model_admin.enable_skip(self.request, queryset)
 
         mock_save_media.map.assert_called_once()

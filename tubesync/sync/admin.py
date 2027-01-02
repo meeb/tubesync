@@ -8,7 +8,6 @@ from .models import (
     MetadataFormat,
     MediaServer
 )
-from .tasks import save_media
 
 
 @admin.register(Source)
@@ -43,6 +42,9 @@ class MediaAdmin(admin.ModelAdmin):
         '''
         if not getattr(settings, 'SAVE_MEDIA_AFTER_BULK_ACTION', False):
             return
+
+        from .tasks import save_media
+
         save_media.map(
             str(media_uuid)
             for media_uuid in queryset.distinct().values_list('uuid', flat=True).iterator()

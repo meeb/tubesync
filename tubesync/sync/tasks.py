@@ -25,19 +25,22 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.tasks import TaskResultStatus, task as django_task
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from django_huey import lock_task as huey_lock_task, task as huey_task
-from django_huey import db_periodic_task, db_task, signal as huey_signal
+from django_huey import db_task as django_huey_db_task
+from django_huey import signal as django_huey_signal
 from huey import crontab as huey_crontab, signals as huey_signals
-from huey.contrib.djhuey import HUEY
+from huey.contrib.djhuey import (
+    HUEY, db_periodic_task, db_task as djhuey_db_task,
+    lock_task as huey_lock_task, task as huey_task,
+)  # fmt: skip
 from huey.exceptions import (
-    CancelExecution, RateLimitExceeded, RetryTask, TaskLockedException
-)
+    CancelExecution, RetryTask, TaskLockedException,
+)  # fmt: skip
 
 from common.batched import batched
 from common.huey import (
     AttemptsTask, BackoffAlgorithm, DjangoBackgroundTasksBackoff,
     register_huey_signals,
-)
+)  # fmt: skip
 from common.logger import log
 from common.models import TaskHistory
 from common.errors import (
@@ -45,7 +48,7 @@ from common.errors import (
     DownloadFailedException, FormatUnavailableError,
     NoFormatException, NoMediaException, NoThumbnailException,
     QuerySetEmptyError,
-)
+)  # fmt: skip
 from common.utils import (  django_queryset_generator as qs_gen,
                             remove_enclosed, seconds_to_timestr, )
 from common.yt_dlp import retry_django_db
@@ -273,6 +276,12 @@ def delayed_django_task(*, run_after: timedelta, **task_kwargs):
     return decorator
 
 
+def db_task(*args, **kwargs):
+    if 'queue' in kwargs:
+        return django_huey_db_task(*args, **kwargs)
+    return djhuey_db_task(*args, **kwargs)
+
+
 @retry_django_db(3)
 def save_model(instance):
     with atomic(durable=False):
@@ -298,7 +307,6 @@ def update_model(instance, **kwargs):
     huey_crontab(minute=11, strict=True,),
     priority=0,
     expires=5*60,
-    queue=Val(TaskQueue.NET),
 )
 def retry_long_running_tasks():
     max_run_time = getattr(settings, 'MAX_RUN_TIME', 3600)
@@ -312,7 +320,6 @@ def retry_long_running_tasks():
     huey_crontab(minute=29, strict=True,),
     priority=10,
     expires=10*60,
-    queue=Val(TaskQueue.DB),
 )
 def delete_deleted_sources():
     result = cleanup_huey_storage.enqueue()
@@ -335,7 +342,6 @@ def delete_deleted_sources():
     huey_crontab(minute=40, strict=True,),
     priority=100,
     expires=15*60,
-    queue=Val(TaskQueue.DB),
 )
 def upcoming_media():
     qs = Media.objects.filter(
@@ -357,7 +363,6 @@ def upcoming_media():
     huey_crontab(minute=59, strict=True,),
     priority=100,
     expires=30*60,
-    queue=Val(TaskQueue.DB),
 )
 def schedule_indexing():
     now = timezone.now()
@@ -388,7 +393,6 @@ def schedule_indexing():
             for media in qs_gen(media_qs):
                 huey_lock_task(
                     f'media:{media.uuid}',
-                    queue=Val(TaskQueue.DB),
                 ).clear()
         except QuerySetEmptyError as e:
             msg = f'missing media from "{source.name}": {source.pk}: {e.key}'
@@ -410,7 +414,6 @@ def schedule_indexing():
     huey_crontab(minute='*/12', strict=True,),
     priority=0,
     expires=5*60,
-    queue=Val(TaskQueue.NET),
 )
 def requeue_db_locked_tasks():
     from sqlite3 import OperationalError
@@ -636,8 +639,8 @@ def snapshot_running_task_ids(
         ).id
 
 
-@db_task(priority=90, retries=2, retry_delay=150, queue=Val(TaskQueue.FS))
-@huey_lock_task('sync.tasks.cleanup_old_media', queue=Val(TaskQueue.FS))
+@db_task(priority=90, retries=2, retry_delay=150)
+@huey_lock_task('sync.tasks.cleanup_old_media')
 def cleanup_old_media(durable=True):
     found_locked_media = False
     with atomic(durable=durable):
@@ -652,14 +655,8 @@ def cleanup_old_media(durable=True):
             for media in qs_gen(mqs):
                 try:
                     with (
-                        huey_lock_task(
-                            f'index_media:{media.uuid}',
-                            queue=Val(TaskQueue.FS),
-                        ),
-                        huey_lock_task(
-                            f'media:{media.uuid}',
-                            queue=Val(TaskQueue.DB),
-                        ),
+                        huey_lock_task(f'index_media:{media.uuid}'),
+                        huey_lock_task(f'media:{media.uuid}'),
                         atomic(durable=False),
                     ):
                         log.info(f'Deleting expired media: {source} / {media} '
@@ -675,7 +672,7 @@ def cleanup_old_media(durable=True):
         raise CancelExecution(_('some media was locked'), retry=True)
 
 
-@db_task(priority=90, queue=Val(TaskQueue.FS))
+@db_task(priority=90)
 def cleanup_removed_media(source_id, video_keys):
     try:
         source = Source.objects.get(pk=source_id)
@@ -696,14 +693,8 @@ def cleanup_removed_media(source_id, video_keys):
                 log.info(f'{media.name} is no longer in source, removing')
                 try:
                     with (
-                        huey_lock_task(
-                            f'index_media:{media.uuid}',
-                            queue=Val(TaskQueue.FS),
-                        ),
-                        huey_lock_task(
-                            f'media:{media.uuid}',
-                            queue=Val(TaskQueue.DB),
-                        ),
+                        huey_lock_task(f'index_media:{media.uuid}'),
+                        huey_lock_task(f'media:{media.uuid}'),
                         atomic(durable=False),
                     ):
                         media.delete()
@@ -759,7 +750,7 @@ def save_db_batch(qs, objs, fields, /):
     return num_updated
 
 
-@db_task(delay=60, priority=80, retries=10, retry_delay=60, queue=Val(TaskQueue.DB))
+@db_task(delay=60, priority=80, retries=10, retry_delay=60)
 def migrate_to_metadata(media_id):
     try:
         media = Media.objects.get(pk=media_id)
@@ -769,10 +760,7 @@ def migrate_to_metadata(media_id):
                   f'media exists with ID: {media_id}')
         raise CancelExecution(_('no such media'), retry=False) from e
 
-    migrating_lock = huey_lock_task(
-        f'index_media:{media.uuid}',
-        queue=Val(TaskQueue.FS),
-    )
+    migrating_lock = huey_lock_task(f'index_media:{media.uuid}')
     try:
         data = Metadata.objects.get(
             media__isnull=True,
@@ -783,9 +771,9 @@ def migrate_to_metadata(media_id):
         migrating_lock.acquired = False
         raise CancelExecution(_('no indexed data to migrate to metadata'), retry=False) from e
 
-    with huey_lock_task(
-        f'media:{media.uuid}',
-        queue=Val(TaskQueue.DB),
+    with (
+        huey_lock_task(f'media:{media.uuid}'),
+        HUEY.rate_limit('sync.tasks.migrate_to_metadata', limit=4, per=10),
     ):
         video = data.value
         fields = lambda f, m: m.get_metadata_field(f)
@@ -874,10 +862,7 @@ def index_source(source_id):
     # An inactive Source would return an empty list for videos anyway
     if not source.is_active:
         return False
-    indexing_lock = huey_lock_task(
-        f'source:{source.uuid}',
-        queue=Val(TaskQueue.FS),
-    )
+    indexing_lock = huey_lock_task(f'source:{source.uuid}')
     # be sure that this is locked
     if not indexing_lock.acquired:
         indexing_lock.acquired = True
@@ -987,10 +972,7 @@ def index_source(source_id):
         data.value['_media_uuid'] = str(media.uuid)
         data.value['_delay'] = migrate_to_metadata.settings.get('delay')
         db_batch_data.append(data)
-        migrating_lock = huey_lock_task(
-            f'index_media:{media.uuid}',
-            queue=Val(TaskQueue.FS),
-        )
+        migrating_lock = huey_lock_task(f'index_media:{media.uuid}')
         if not migrating_lock.acquired:
             migrating_lock.acquired = True
         if not new_media:
@@ -1070,7 +1052,7 @@ def make_source_directory(source_id):
             source.make_directory()
 
 
-@db_task(priority=100, retries=15, backoff_class=DjangoBackgroundTasksBackoff, task_base=AttemptsTask, queue=Val(TaskQueue.FS))
+@db_task(priority=100, retries=15, backoff_class=DjangoBackgroundTasksBackoff, task_base=AttemptsTask, queue=Val(TaskQueue.DB))
 def check_source_directory_exists(source_id):
     '''
         Checks the output directory for a source exists and is writable, if it does
@@ -1138,7 +1120,7 @@ def download_source_images(source_id):
     log.info(f'Thumbnail downloaded for source with ID: {source_id} / {source}')
 
 
-@db_task(delay=60, priority=90, retries=5, retry_delay=60, queue=Val(TaskQueue.FS))
+@db_task(delay=60, priority=90, retries=5, retry_delay=60)
 @atomic(durable=True)
 def delete_media(media_id):
     try:
@@ -1146,15 +1128,12 @@ def delete_media(media_id):
     except Media.DoesNotExist as e:
         raise CancelExecution(_('no such media'), retry=False) from e
     else:
-        migrating_lock = huey_lock_task(
-            f'index_media:{media.uuid}',
-            queue=Val(TaskQueue.FS),
-        )
-        if migrating_lock.acquired:
+        migrating_lock = huey_lock_task(f'index_media:{media.uuid}')
+        if migrating_lock.is_locked():
             raise CancelExecution(_('media indexing in progress'), retry=True)
-        with huey_lock_task(
-            f'media:{media.uuid}',
-            queue=Val(TaskQueue.DB),
+        with (
+            huey_lock_task(f'media:{media.uuid}'),
+            HUEY.rate_limit('sync.tasks.delete_media', limit=9, per=30),
         ):
             # remove thumbnail from storage
             if media.thumb_file_exists:
@@ -1166,7 +1145,7 @@ def delete_media(media_id):
             media.delete()
 
 
-@db_task(delay=60, priority=70, retries=5, retry_delay=60, queue=Val(TaskQueue.FS))
+@db_task(delay=60, priority=70, retries=5, retry_delay=60)
 @atomic(durable=True)
 def rename_media(media_id):
     try:
@@ -1174,63 +1153,33 @@ def rename_media(media_id):
     except Media.DoesNotExist as e:
         raise CancelExecution(_('no such media'), retry=False) from e
     else:
-        migrating_lock = huey_lock_task(
-            f'index_media:{media.uuid}',
-            queue=Val(TaskQueue.FS),
-        )
-        if migrating_lock.acquired:
+        migrating_lock = huey_lock_task(f'index_media:{media.uuid}')
+        if migrating_lock.is_locked():
             raise CancelExecution(_('media indexing in progress'), retry=True)
-        with huey_lock_task(
-            f'media:{media.uuid}',
-            queue=Val(TaskQueue.DB),
+        with (
+            huey_lock_task(f'media:{media.uuid}'),
+            HUEY.rate_limit('sync.tasks.rename_media', limit=9, per=30),
         ):
             media.rename_files()
 
 
-@django_task(takes_context=True, priority=80, queue_name=Val(TaskQueue.FS))
+@db_task(delay=60, priority=80, retries=5, retry_delay=60)
 @atomic(durable=True)
-def save_media(context, media_id):
-    def schedule(context, media_id, next_try, msg):
-        next_task = context.task_result.task
-        result = next_task.using(run_after=next_try).enqueue(media_id)
-        log.warning(f'{msg}: retrying (with task_id: %s): %s', result.id, media_id)
-        return result
-
+def save_media(media_id):
     try:
         media = Media.objects.get(pk=media_id)
-    except Media.DoesNotExist:
-        msg = _('no such media')
-        log.exception(f'{msg}: %s', media_id)
-        return
+    except Media.DoesNotExist as e:
+        raise CancelExecution(_('no such media'), retry=False) from e
     else:
-        migrating_lock = huey_lock_task(
-            f'index_media:{media.uuid}',
-            queue=Val(TaskQueue.FS),
-        )
-        next_try = timezone.now() + timedelta(
-            seconds=random.triangular(low=60*1, high=60*6, mode=60*4),
-        )
-
+        migrating_lock = huey_lock_task(f'index_media:{media.uuid}')
         if migrating_lock.is_locked():
-            msg = _('media indexing in progress')
-            return schedule(context, media_id, next_try, msg).id
+            raise CancelExecution(_('media indexing in progress'), retry=True)
 
-        from huey.contrib.djhuey import HUEY
-
-        try:
-            with (
-                HUEY.rate_limit('sync.tasks.save_media', limit=12, per=30),
-                huey_lock_task(f'media:{media.uuid}', queue=Val(TaskQueue.DB)),
-            ):
-                media.save()
-        except RateLimitExceeded as rle:
-            rle.delay = random.triangular(low=rle.delay, high=60*30, mode=60*10)
-            msg = _('rate limit exceeded')
-            next_try = timezone.now() + timedelta(seconds=rle.delay)
-            return schedule(context, media_id, next_try, msg).id
-        except TaskLockedException:
-            msg = _('another media operation task is in progress')
-            return schedule(context, media_id, next_try, msg).id
+        with (
+            huey_lock_task(f'media:{media.uuid}'),
+            HUEY.rate_limit('sync.tasks.save_media', limit=12, per=30),
+        ):
+            media.save()
 
 
 @db_task(delay=60, priority=50, retries=6, retry_delay=3600, queue=Val(TaskQueue.LIMIT))
@@ -1280,10 +1229,7 @@ def download_media_metadata(media_id):
         queue_name=Val(TaskQueue.LIMIT),
         task_name='sync.tasks.download_media_metadata',
     )
-    metadata_lock = huey_lock_task(
-        f'index_media:{media.uuid}',
-        queue=Val(TaskQueue.FS),
-    )
+    metadata_lock = huey_lock_task(f'index_media:{media.uuid}')
     keep_metadata_lock = False
     try:
         metadata_lock.__enter__()
@@ -1429,7 +1375,7 @@ def download_media_image(media_id, url):
     return True
 
 
-@huey_signal(huey_signals.SIGNAL_COMPLETE, queue=Val(TaskQueue.NET))
+@django_huey_signal(huey_signals.SIGNAL_COMPLETE, queue=Val(TaskQueue.NET))
 def on_complete_download_media_image(signal_name, task_obj, exception_obj=None, /, *, huey=None):
     assert huey_signals.SIGNAL_COMPLETE == signal_name
     assert huey is not None
@@ -1461,10 +1407,7 @@ def download_media_file(media_id, override=False, *, task=None):
         media,
         queue_name=Val(TaskQueue.LIMIT),
     )
-    with huey_lock_task(
-        f'media:{media.uuid}',
-        queue=Val(TaskQueue.DB),
-    ):
+    with huey_lock_task(f'media:{media.uuid}'):
         filepath = media.filepath
         container = format_str = None
         log.info(f'Downloading media: {media} (UUID: {media.pk}) to: "{filepath}"')
@@ -1585,7 +1528,7 @@ def rescan_media_server(mediaserver_id):
     mediaserver.update()
 
 
-@huey_task(delay=settings.MAX_RUN_TIME, expires=3600, priority=20, queue=Val(TaskQueue.NET))
+@huey_task(delay=settings.MAX_RUN_TIME, expires=3600, priority=20)
 def terminate_queue_worker(media_id, worker_pid, queue, log_message):
     proc_cmdline_path = Path(f'/proc/{worker_pid}/cmdline')
     try:
@@ -1611,10 +1554,7 @@ def terminate_queue_worker(media_id, worker_pid, queue, log_message):
                 else:
                     log.warning('[Watchdog] %s', log_message)
                     # clear the media lock
-                    huey_lock_task(
-                        f'media:{media_id}',
-                        queue=Val(TaskQueue.DB),
-                    ).clear()
+                    huey_lock_task(f'media:{media_id}').clear()
             else:
                 log.error(
                     '[Watchdog] Refusing kill: PID %d was recycled by another process. '
@@ -1662,7 +1602,7 @@ def refresh_formats(media_id):
         save_model(media)
 
 
-@db_task(delay=300, priority=80, retries=5, retry_delay=600, queue=Val(TaskQueue.FS))
+@db_task(delay=300, priority=80, retries=5, retry_delay=600, queue=Val(TaskQueue.DB))
 @atomic(durable=True)
 def rename_all_media_for_source(source_id):
     try:
@@ -1690,14 +1630,8 @@ def rename_all_media_for_source(source_id):
     for media in qs_gen(mqs):
         try:
             with (
-                huey_lock_task(
-                    f'index_media:{media.uuid}',
-                    queue=Val(TaskQueue.FS),
-                ),
-                huey_lock_task(
-                    f'media:{media.uuid}',
-                    queue=Val(TaskQueue.DB),
-                ),
+                huey_lock_task(f'index_media:{media.uuid}'),
+                huey_lock_task(f'media:{media.uuid}'),
                 atomic(durable=False),
             ):
                 media.rename_files()
@@ -1710,8 +1644,8 @@ def rename_all_media_for_source(source_id):
             continue
 
 
-@db_task(delay=600, priority=70, retries=15, backoff_class=DjangoBackgroundTasksBackoff, task_base=AttemptsTask, queue=Val(TaskQueue.FS))
-@huey_lock_task('sync.tasks.save_all_media_for_source', queue=Val(TaskQueue.FS))
+@db_task(delay=600, priority=70, retries=15, backoff_class=DjangoBackgroundTasksBackoff, task_base=AttemptsTask, queue=Val(TaskQueue.DB))
+@huey_lock_task('sync.tasks.save_all_media_for_source')
 def save_all_media_for_source(source_id):
     '''
         Iterates all media items linked to a source and saves them to
@@ -1731,10 +1665,7 @@ def save_all_media_for_source(source_id):
     # Keep out of the way of the index task!
     # SQLite will be locked for a while if we start
     # a large source, which reschedules a more costly task.
-    indexing_lock = huey_lock_task(
-        f'source:{source.uuid}',
-        queue=Val(TaskQueue.FS),
-    )
+    indexing_lock = huey_lock_task(f'source:{source.uuid}')
     if indexing_lock.acquired:
         raise CancelExecution(_('source indexing in progress'))
 
@@ -1778,10 +1709,8 @@ def save_all_media_for_source(source_id):
     }
     # Schedule these tasks in the future, so that the consumer enqueues them itself.
     for batch in batched(saved_now, 17):
-        now = timezone.now()
         for n, media_id in enumerate(batch, start=1):
-            when = now + timedelta(seconds=17 * n)
-            save_media.using(run_after=when).enqueue(media_id)
+            save_media.schedule(args=(media_id,), delay=17 * n)
         time.sleep(0.1)
 
     TaskHistory.schedule(
@@ -1793,7 +1722,7 @@ def save_all_media_for_source(source_id):
     )
 
 
-@db_task(delay=90, priority=99, queue=Val(TaskQueue.FS))
+@db_task(delay=90, priority=99, queue=Val(TaskQueue.DB))
 def delete_all_media_for_source(source_id, source_name, source_directory):
     source = None
     assert source_id
@@ -1807,10 +1736,7 @@ def delete_all_media_for_source(source_id, source_name, source_directory):
                   f'source exists with ID: {source_id}')
         # this task can run after a source was deleted
     else:
-        source_lock = huey_lock_task(
-            f'source:{source.uuid}',
-            queue=Val(TaskQueue.FS),
-        )
+        source_lock = huey_lock_task(f'source:{source.uuid}')
         if source_lock.acquired:
             raise CancelExecution(_('already locked'), retry=True)
         source_lock.acquired = True

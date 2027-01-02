@@ -280,6 +280,11 @@ FROM denoland/deno:bin AS deno-binaries
 FROM scratch AS deno
 COPY --from=deno-binaries /deno /usr/local/bin/
 
+FROM ghcr.io/coleifer/hueystore AS hueystore-binaries
+
+FROM scratch AS hueystore
+COPY --from=hueystore-binaries /hueystore /usr/local/bin/
+
 FROM tubesync-asfald AS ffmpeg-download
 ARG FFMPEG_DATE
 ARG FFMPEG_VERSION
@@ -620,6 +625,7 @@ RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/va
 # Install third party software
 COPY --from=s6-overlay / /
 COPY --from=ffmpeg /usr/local/bin/ /usr/local/bin/
+COPY --from=hueystore /usr/local/bin/ /usr/local/bin/
 COPY --from=quickjs /usr/local/sbin/ /usr/local/sbin/
 
 RUN --mount=type=cache,id=apt-lib-cache-${TARGETARCH},sharing=private,target=/var/lib/apt \
