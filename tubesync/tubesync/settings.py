@@ -143,7 +143,6 @@ LOGGING = {
         },
     },
     'formatters': {
-        'default': {},
         'syslog': {
             'format': '%(asctime)s %(name)s: %(message)s',
             'datefmt': '%b %e %H:%M:%S',
@@ -168,25 +167,18 @@ LOGGING = {
     'handlers': {
         'hat_syslog': {
             'class': syslog.hat.handler,
-            'host': '127.0.0.1',
-            'port': 6514,
-            'comm_type': 'TCP',
+            'addr': 'tcp://127.0.0.1:6514',
             'level': 'DEBUG',
-            'formatter': 'default',
         },
         'hat_syslog_worker_process': {
             'class': syslog.hat.handler,
-            'host': '127.0.0.1',
-            'port': 6514,
-            'comm_type': 'TCP',
+            'addr': 'tcp://127.0.0.1:6514',
             'level': 'DEBUG',
             'formatter': 'worker_process',
         },
         'hat_syslog_worker_thread': {
             'class': syslog.hat.handler,
-            'host': '127.0.0.1',
-            'port': 6514,
-            'comm_type': 'TCP',
+            'addr': 'tcp://127.0.0.1:6514',
             'level': 'DEBUG',
             'formatter': 'worker_thread',
         },

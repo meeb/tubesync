@@ -16,9 +16,7 @@ if settings.DEBUG:
     default_handler.setLevel(logging.DEBUG)
 
 hat_syslog_tcp_handler = hat_syslog_handler(
-    host=hat_syslog_default_handler.host,
-    port=hat_syslog_default_handler.port,
-    comm_type='TCP',
+    addr=''.join(('tcp',) + hat_syslog_default_handler.addr.partition('://')[1:]),
 )
 hat_syslog_tcp_handler.setLevel(logging.DEBUG)
 ##if not settings.DEBUG:
@@ -36,7 +34,7 @@ if (
     '_msgs' in settings.DATABASES.get('default', dict()).keys() and
     ( _msgs := settings.DATABASES.get('default', dict()).pop('_msgs', False) )
 # ruff: enable[SIM118]
-):
+):  # fmt: skip
     for _spec in _msgs:
         try:
             _level, _msg = _spec
