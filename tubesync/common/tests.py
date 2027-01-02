@@ -148,6 +148,14 @@ class UtilsTestCase(TestCase):
             'postgresql://tube%40sync:p%40ss%3Aw%2Ford%25@localhost:5432/tubesync')
         self.assertEqual(database_dict['USER'], 'tube@sync')
         self.assertEqual(database_dict['PASSWORD'], 'p@ss:w/ord%')
+        # An empty host allows PostgreSQL to use a Unix socket.
+        database_dict = parse_database_connection_string(
+            'postgresql://tubesync:@/tubesync')
+        self.assertEqual(database_dict['HOST'], '')
+        self.assertEqual(database_dict['PORT'], 5432)
+        with self.assertRaises(DatabaseConnectionError):
+            parse_database_connection_string(
+                'mysql://tubesync:@/tubesync')
         # IPv6 literal hosts, with and without an explicit port. The
         # brackets are URL syntax and are not part of the host name.
         database_dict = parse_database_connection_string(

@@ -243,7 +243,7 @@ def parse_database_connection_string(database_connection_string: str):
     if (
         split_url.username is None
         or split_url.password is None
-        or split_url.hostname is None
+        or (split_url.hostname is None and driver != 'postgresql')
     ):
         raise DatabaseConnectionError(
             'Database connection string netloc must be in '
@@ -253,7 +253,8 @@ def parse_database_connection_string(database_connection_string: str):
     # Reserved characters (such as '@' or ':') must be percent-encoded
     username = unquote(split_url.username)
     password = unquote(split_url.password)
-    hostname = split_url.hostname
+    # An empty PostgreSQL host lets libpq use PGHOST or its default socket.
+    hostname = split_url.hostname or ''
 
     try:
         port = split_url.port
