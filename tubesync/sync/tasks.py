@@ -25,10 +25,11 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.tasks import TaskResultStatus, task as django_task
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from django_huey import db_task, signal as huey_signal
+from django_huey import db_task as django_huey_db_task
+from django_huey import signal as django_huey_signal
 from huey import crontab as huey_crontab, signals as huey_signals
 from huey.contrib.djhuey import (
-    HUEY, db_periodic_task,
+    HUEY, db_periodic_task, db_task as djhuey_db_task,
     lock_task as huey_lock_task, task as huey_task,
 )  # fmt: skip
 from huey.exceptions import (
@@ -273,6 +274,12 @@ def delayed_django_task(*, run_after: timedelta, **task_kwargs):
         return DelayedDjangoTask(wrapped, run_after)
 
     return decorator
+
+
+def db_task(*args, **kwargs):
+    if 'queue' in kwargs:
+        return django_huey_db_task(*args, **kwargs)
+    return djhuey_db_task(*args, **kwargs)
 
 
 @retry_django_db(3)
@@ -632,7 +639,7 @@ def snapshot_running_task_ids(
         ).id
 
 
-@db_task(priority=90, retries=2, retry_delay=150, queue=Val(TaskQueue.DB))
+@db_task(priority=90, retries=2, retry_delay=150)
 @huey_lock_task('sync.tasks.cleanup_old_media')
 def cleanup_old_media(durable=True):
     found_locked_media = False
@@ -665,7 +672,7 @@ def cleanup_old_media(durable=True):
         raise CancelExecution(_('some media was locked'), retry=True)
 
 
-@db_task(priority=90, queue=Val(TaskQueue.DB))
+@db_task(priority=90)
 def cleanup_removed_media(source_id, video_keys):
     try:
         source = Source.objects.get(pk=source_id)
@@ -743,7 +750,7 @@ def save_db_batch(qs, objs, fields, /):
     return num_updated
 
 
-@db_task(delay=60, priority=80, retries=10, retry_delay=60, queue=Val(TaskQueue.DB))
+@db_task(delay=60, priority=80, retries=10, retry_delay=60)
 def migrate_to_metadata(media_id):
     try:
         media = Media.objects.get(pk=media_id)
@@ -764,7 +771,10 @@ def migrate_to_metadata(media_id):
         migrating_lock.acquired = False
         raise CancelExecution(_('no indexed data to migrate to metadata'), retry=False) from e
 
-    with huey_lock_task(f'media:{media.uuid}'):
+    with (
+        huey_lock_task(f'media:{media.uuid}'),
+        HUEY.rate_limit('sync.tasks.migrate_to_metadata', limit=4, per=10),
+    ):
         video = data.value
         fields = lambda f, m: m.get_metadata_field(f)
         timestamp = video.get(fields('timestamp', media), None)
@@ -1176,8 +1186,8 @@ def save_media(context, media_id):
 
         try:
             with (
-                HUEY.rate_limit('sync.tasks.save_media', limit=12, per=30),
                 huey_lock_task(f'media:{media.uuid}'),
+                HUEY.rate_limit('sync.tasks.save_media', limit=12, per=30),
             ):
                 media.save()
         except RateLimitExceeded as rle:
@@ -1383,7 +1393,7 @@ def download_media_image(media_id, url):
     return True
 
 
-@huey_signal(huey_signals.SIGNAL_COMPLETE, queue=Val(TaskQueue.NET))
+@django_huey_signal(huey_signals.SIGNAL_COMPLETE, queue=Val(TaskQueue.NET))
 def on_complete_download_media_image(signal_name, task_obj, exception_obj=None, /, *, huey=None):
     assert huey_signals.SIGNAL_COMPLETE == signal_name
     assert huey is not None
