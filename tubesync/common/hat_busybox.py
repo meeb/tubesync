@@ -12,8 +12,9 @@ RE_HOSTNAME = re.escape(KNOWN_HOSTNAME)
 VALID_MONTHS = (
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-)
+)  # fmt: skip
 
+# fmt: off
 S           = ' '
 EOL         = r'\r?\n?'
 PRI         = '<(?P<prival>0|[1-9][0-9]?|1[0-8][0-9]|19[0-1])>'
@@ -27,6 +28,7 @@ NOT_HOST    = f'(?!{RE_HOSTNAME})'
 PID         = r'(?:[\[](?P<procid>[0-9]+)[\]])'
 TAG_PID     = f'(?P<app_name>.+?){PID}?:'
 MSG_BODY    = '(?P<msg>(?s:.)+)'
+# fmt: on
 
 formats = [
     {'parts': (
@@ -39,7 +41,7 @@ formats = [
         '(?P<app_name>.+?):', S, PID, S,
         MSG_BODY, EOL,
     )},
-]
+]  # fmt: skip
 for _dict in formats:
     _dict['string'] = ''.join(_dict['parts'])
     _dict['regex'] = re.compile(_dict['string'])
@@ -78,7 +80,7 @@ def msg_from_busybox_str(msg_str: str) -> common.Msg:
         ']' == tag_str[-1] and
         tag_str.rsplit('[')[-1][:-1] and
         tag_str[-1] != tag_str.rsplit('[')[-1][:-1]
-    )
+    )  # fmt: skip
     if procid is None and tag_ends_with_brackets:
         procid = tag_str.rsplit('[')[-1][:-1]
     if procid is not None:
@@ -94,14 +96,14 @@ def msg_from_busybox_str(msg_str: str) -> common.Msg:
     return common.Msg(
         facility=common.Facility(prival // 8),
         severity=common.Severity(prival % 8),
-        version=None,
+        version=1,
         timestamp=dt.astimezone(datetime.UTC).timestamp(),
         hostname=KNOWN_HOSTNAME,
         app_name=m['app_name'],
-        procid=m.get('procid', None),
+        procid=procid,
         msgid=None,
         data=None,
-        msg=m['msg']
+        msg=m['msg'],
     )
 
 
@@ -117,7 +119,7 @@ def run_test_suite():
         f'<13>May  1 23:59:59 {h} logger[4194305]: Invalid pid',
         f'<13>May 11 24:60:60 {h} logger: Invalid time',
         f'<192>May  1 00:00:00 {h} logger: Priority 192',
-        #f'<13>Feb 29 00:00:00 {h} logger: Non-leap year', # flaky during leap years
+        # f'<13>Feb 29 00:00:00 {h} logger: Non-leap year', # flaky during leap years
         f'<13>May  1 00:00:00 {h}extra logger: Host mismatch',
         f'<13>Jun 32 00:00:00 {h} logger: Invalid day',
         f'<13>July  1 00:00:00 {h} logger: Invalid month',
