@@ -42,6 +42,14 @@ if ! [[ "${ROW_COUNT:-0}" -gt "${DB_HIGH_SIZE}" ]]; then
     exit 0
 fi
 
+POLICY_FILE="${DIR}/archive-policy.json"
+if [[ -f "${POLICY_FILE}" ]]; then
+    archive_enabled="$(s6-setuidgid app python3 -c 'import json, sys; print(0 if json.load(open(sys.argv[1])).get("archive_enabled", True) is False else 1)' "${POLICY_FILE}" 2>/dev/null || echo 1)"
+    if [[ "${archive_enabled}" == '0' ]]; then
+        exit 0
+    fi
+fi
+
 # Allocate an anchor file on the same filesystem to isolate modification times.
 ANCHOR="$(s6-setuidgid app mktemp "${DEST_DIR}/anchor.XXXXXX")"
 CLEANUP_TARGETS+=("${ANCHOR}")

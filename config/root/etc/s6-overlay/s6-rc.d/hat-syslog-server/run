@@ -18,7 +18,16 @@ else
     chown -R app:app "${DIR}"
 fi
 
+ARCHIVE_OPTIONS=(--db-enable-archive)
+POLICY_FILE="${DIR}/archive-policy.json"
+if [[ -f "${POLICY_FILE}" ]]; then
+    archive_enabled="$(s6-setuidgid app python3 -c 'import json, sys; print(0 if json.load(open(sys.argv[1])).get("archive_enabled", True) is False else 1)' "${POLICY_FILE}" 2>/dev/null || echo 1)"
+    if [[ "${archive_enabled}" == '0' ]]; then
+        ARCHIVE_OPTIONS=()
+    fi
+fi
+
 exec s6-setuidgid app \
     hat-syslog-server --log-level 'INFO' \
         --db-high-size "${DB_HIGH_SIZE}" --db-low-size "${DB_LOW_SIZE}" \
-        --db-enable-archive --db-path "${DATABASE}"
+        "${ARCHIVE_OPTIONS[@]}" --db-path "${DATABASE}"
