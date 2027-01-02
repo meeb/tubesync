@@ -495,6 +495,11 @@ except ImportError as e:
     sys.stderr.write(f'Unable to import local_settings: {e}\n')
     sys.exit(1)
 
+if 'HAT_SYSLOG_DIR' not in locals():
+    HAT_SYSLOG_DIR = (
+        Path(getenv('XDG_STATE_HOME').strip() or (CONFIG_BASE_DIR / 'state')) / 'hat'
+    )
+
 
 validate_oidc_settings(OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET)
 if OIDC_PUBLIC_URL.startswith('https://'):
